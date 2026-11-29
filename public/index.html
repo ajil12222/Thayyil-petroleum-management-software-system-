@@ -497,6 +497,7 @@
       body.print-mode > *:not(#printContainer) { display: none !important; }
 
       #printContainer {
+        font-family: Arial, Helvetica, sans-serif !important;
         display: block !important;
         visibility: visible !important;
         width: 100% !important;
@@ -540,20 +541,20 @@
         color-adjust: exact !important;
       }
       .daybook-unified-layout .daybook-split-container {
-        display: flex !important;
+        display: table !important;
+        table-layout: fixed !important;
         width: 100% !important;
-        align-items: stretch !important;
       }
       .daybook-unified-layout .daybook-box {
-        flex: 1 1 50% !important;
+        display: table-cell !important;
+        width: 50% !important;
+        vertical-align: top !important;
         min-width: 0 !important;
         border: none !important;
         background: #fff !important;
-        display: flex !important;
-        flex-direction: column !important;
       }
       .daybook-unified-layout .daybook-box:first-child { border-right: 2px solid #000 !important; }
-      .daybook-unified-layout .daybook-box > table { flex: 1 1 auto !important; height: 100% !important; }
+      .daybook-unified-layout .daybook-box > table { height: auto !important; }
       .daybook-unified-layout table {
         width: 100% !important;
         border-collapse: collapse !important;
@@ -741,6 +742,19 @@
       #creditBillTable tfoot td { font-weight: 800 !important; }
 
       /* ===== Staff Duty & Wages print ===== */
+      .print-scroll-fix,
+      .table-responsive-box {
+        overflow: visible !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        border: none !important;
+      }
+      .print-scroll-fix table,
+      .table-responsive-box table {
+        min-width: 0 !important;
+        width: 100% !important;
+        table-layout: auto !important;
+      }
       #staffDutyRecordsTable thead,
       #staffPayrollTable thead { display: table-header-group !important; }
       #staffDutyRecordsTable tr,
@@ -1156,9 +1170,18 @@
       }
     };
 
+    window._pushDebounceTimers = {};
     window.pushKeyToServer = function(key, attempt) {
       if (window.SYNC_KEYS.indexOf(key) === -1) return;
       attempt = attempt || 1;
+      if (attempt === 1) {
+        if (window._pushDebounceTimers[key]) clearTimeout(window._pushDebounceTimers[key]);
+        window._pushDebounceTimers[key] = setTimeout(function() { delete window._pushDebounceTimers[key]; window._doPushKeyToServer(key, 1); }, 600);
+        return;
+      }
+      window._doPushKeyToServer(key, attempt);
+    };
+    window._doPushKeyToServer = function(key, attempt) {
       var raw = localStorage.getItem(key);
       var value; try { value = JSON.parse(raw); } catch (e) { value = raw; }
       window.apiFetch("/api/sync", { method: "POST", body: JSON.stringify({ key: key, value: value }) })
@@ -1718,7 +1741,14 @@
       var newRecord = { id: Date.now(), submissionToken: "TXN-" + Date.now() + "-" + Math.random().toString(36).substr(2, 6), date: dutyDate, submittedBy: window.activeEditId ? document.getElementById("editStaffTag").value : (window.currentUser ? window.currentUser.username : "Staff"), timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true }), shift: rawShiftName, shiftTime: shiftTimingStr, startTime: calc.startTime, endTime: calc.endTime, nozzlesAssigned: calc.nozzleSetupText, pairShortName: calc.pairShortName, nozzleKey: calc.nozzleKey, readings: calc.readingsSnapshot, hoursWorked: calc.duration.decimalHours, wageRateApplied: wageRateForRecord, volume: calc.totalVol.toFixed(2), dieselVol: calc.dieselVol.toFixed(2), dieselSales: window.fmtCurr(calc.dieselSales), petrolVol: calc.petrolVol.toFixed(2), petrolSales: window.fmtCurr(calc.petrolSales), dieselRate: calc.dieselRate || '96.50', petrolRate: calc.petrolRate || '106.50', expected: window.fmtCurr(calc.totalSales), collected: window.fmtCurr(calc.totalCol), diff: window.fmtCurr(calc.diff), cash: window.roundCurr(calc.cash), coins: window.roundCurr(calc.coins), card: window.roundCurr(calc.card), gpay: window.roundCurr(calc.gpay), jump: window.roundCurr(calc.jump), hppay: window.roundCurr(calc.hppay), hppayItems: calc.hppayItems || [], ownerGpay: window.roundCurr(calc.totalOwnerGpay), ownerGpayItems: calc.ownerGpayItems || [], creditTotal: window.roundCurr(calc.totalCredit), creditItems: parsedCreditItems, creditDetails: creditRecords.join(", ") || "-", testDieselLtr: calc.testDieselLtr || 0, testDieselAmount: window.roundCurr(calc.testDieselAmount), testPetrolLtr: calc.testPetrolLtr || 0, testPetrolAmount: window.roundCurr(calc.testPetrolAmount), testAmount: window.roundCurr(calc.totalTestingAmount), advanceTaken: advanceTaken, feedback: feedbackStr, shortageDeduction: shortageDeduction, statusText: calc.statusText, isArchived: false, isEdited: window.activeEditId ? true : false, editedBy: window.activeEditId ? (window.currentUser ? (window.currentUser.username + " (" + window.currentUser.role + ")") : "Manager") : null, approvalStatus: isPrivileged ? "Approved" : "Pending" };
       submissions.unshift(newRecord);
       localStorage.setItem("pump_submissions", JSON.stringify(submissions));
-      alert(window.activeEditId ? "Record updated successfully!" : "Shift record submitted successfully!");
+      var savedMsg = window.activeEditId ? "Record updated successfully!" : "Shift record submitted successfully!";
+      var variance = window.roundCurr(calc.diff);
+      if (variance !== 0) {
+        var varText = variance < 0 ? ("Cash SHORT by ₹ " + window.fmtCurr(Math.abs(variance))) : ("Cash EXCESS of ₹ " + window.fmtCurr(variance));
+        alert(savedMsg + "\n\n⚠️ Variance detected: " + varText + "\nThis has been saved and flagged in Audit Records for review. A Manager, Accountant or Admin can re-edit this entry at any time if a correction is needed.");
+      } else {
+        alert(savedMsg);
+      }
       window.clearDraftEntries(); window.cancelEdit(); window.renderSubmissionsTable(); window.renderStaffSummary();
       window.isSubmittingShift = false;
       if (window.currentUser && window.currentUser.role === 'Operator') { sBtn.disabled = true; sBtn.innerText = 'Shift Submitted (Locked)'; sBtn.className = 'btn btn-disabled btn-block'; }
@@ -2526,9 +2556,29 @@
       }
     });
 
+    // Keeps two simultaneously-open sessions (e.g. a phone and a desktop) converging on the
+    // same data without requiring Manual Sync: silently re-pulls whenever this tab/app regains
+    // focus (the moment someone is most likely to actually look at it), and periodically while
+    // it stays visible. Never force-rerenders the entry form itself, so active typing is never
+    // disturbed; other tabs (Audit, Day Book, Staff, Reconciliation, Credit Bill) refresh in place.
+    window.backgroundSyncCheck = function(forceRerender) {
+      if (!window.currentUser) return;
+      window.pullAllFromServer().then(function(result) {
+        if (result.authenticated && result.ok) {
+          window.updateCloudSyncIndicator("synced");
+          if (forceRerender) {
+            var activePanel = document.querySelector(".tab-panel:not(.hidden)");
+            if (activePanel && activePanel.id && activePanel.id !== "entryTab") window.switchTab(activePanel.id);
+          }
+        }
+      }).catch(function() {});
+    };
+    document.addEventListener("visibilitychange", function() { if (document.visibilityState === "visible") window.backgroundSyncCheck(true); });
+
     document.addEventListener("DOMContentLoaded", function() {
       window.applyTheme(); window.enforceDateMaxLimits(); window.initDefaultMonthFilters(); window.updateClock(); window.updateWhatsAppQueueBadge(); setInterval(window.updateClock, 1000);
       window.initStorage();
+      setInterval(function() { if (document.visibilityState === "visible") window.backgroundSyncCheck(true); }, 90000);
     });
   </script>
 </head>
@@ -2728,7 +2778,7 @@
 
             <div id="staffDutyDetailPrintArea">
               <div class="print-only-title">THAYYIL PETROLEUM MANAGEMENT SOFTWARE SYSTEM<br><span style="font-size:0.75em; font-weight:600;">Staff Duty Records & Individual Wage Calculator</span></div>
-              <div style="overflow-x:auto;">
+              <div class="print-scroll-fix" style="overflow-x:auto;">
                 <table id="staffDutyRecordsTable">
                   <thead><tr><th>Staff Name</th><th>Duty Date & Shift</th><th>Nozzles Assigned & Rates</th><th>Hours Worked</th><th>Calculated Earnings</th><th>Shortage / Surplus</th><th>Net Balance</th></tr></thead>
                   <tbody id="staffDutyRecordsBody"></tbody>
@@ -2747,7 +2797,7 @@
                 <div><label style="font-size:0.75rem;">Summary Month:</label><input type="month" id="filterSummaryMonthStaff" style="width:11rem;" onchange="window.syncStaffMonths('filterSummaryMonthStaff')"></div>
                 <div style="margin-top:1.2rem; display:flex; gap:0.5rem;"><button type="button" class="btn btn-secondary" onclick="window.resetSummaryDutyFilters()" style="padding:6px 12px; font-size:0.75rem;">Reset</button></div>
               </div>
-              <div style="overflow-x:auto;">
+              <div class="print-scroll-fix" style="overflow-x:auto;">
                 <table id="staffPayrollTable"><thead><tr><th>Staff Name</th><th>Total Shifts</th><th>Total Duty Hours</th><th>Gross Earnings</th><th>Net Variance (Short / Plus)</th><th>Salary Advance</th><th>Net Payable (₹)</th></tr></thead><tbody id="staffPayrollSummaryBody"></tbody></table>
               </div>
             </div>
