@@ -5,11 +5,13 @@ const cors = require("cors");
 const cookieParser = require("cookie-parser");
 const jwt = require("jsonwebtoken");
 const rateLimit = require("express-rate-limit");
+const compression = require("compression");
 const path = require("path");
 const crypto = require("crypto");
 
 const app = express();
 app.set("trust proxy", 1); // Render sits behind a proxy; needed for correct secure-cookie behaviour
+app.use(compression()); // gzip JSON responses -- cuts bandwidth on the free tier, transparent to clients
 app.use(cors({ origin: true, credentials: true }));
 app.use(cookieParser());
 app.use(express.json({ limit: "15mb" }));
