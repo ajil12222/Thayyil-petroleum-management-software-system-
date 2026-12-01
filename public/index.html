@@ -832,8 +832,17 @@
     window.manualSync = function() {
       if (!window.currentUser) return;
       window.updateCloudSyncIndicator("syncing");
-      window.SYNC_KEYS.forEach(function(key) { if (localStorage.getItem(key) !== null) window.pushKeyToServer(key); });
-      window.pullAllFromServer().then(function(result) {
+      // Flush any debounced pushes right now instead of waiting out their timer, then push
+      // anything else that hasn't been scheduled yet.
+      Object.keys(window._pushDebounceTimers).forEach(function(key) {
+        clearTimeout(window._pushDebounceTimers[key]);
+        delete window._pushDebounceTimers[key];
+        window._doPushKeyToServer(key, 1);
+      });
+      window.SYNC_KEYS.forEach(function(key) { if (localStorage.getItem(key) !== null && !window._pendingPushKeys[key]) window.pushKeyToServer(key); });
+      window._waitForPendingPushes().then(function() {
+        return window.pullAllFromServer();
+      }).then(function(result) {
         if (!result.authenticated) { window.updateCloudSyncIndicator("offline"); return; }
         window.updateCloudSyncIndicator(result.ok ? "synced" : "offline");
         if (result.ok) {
@@ -1148,6 +1157,7 @@
     window.apiFetch = function(path, options) {
       options = options || {};
       options.credentials = "include";
+      options.cache = "no-store";
       options.headers = Object.assign({ "Content-Type": "application/json" }, options.headers || {});
       return fetch(path, options).then(function(res) {
         return res.json().catch(function() { return null; }).then(function(body) { return { status: res.status, body: body }; });
@@ -1162,18 +1172,23 @@
       window.showPage("loginPage");
     };
 
-    window.notifySyncFailure = function(key) {
-      console.error("Could not sync '" + key + "' to the server after multiple attempts.");
+    window.notifySyncFailure = function(key, reason) {
+      console.error("Could not sync '" + key + "' to the server" + (reason ? ": " + reason : " after multiple attempts."));
       if (!window._syncErrorShown) {
         window._syncErrorShown = true;
-        alert("⚠️ Could not save your latest changes to the server — please check your internet connection. Your work is still kept on this device and will sync once you're back online.");
+        var msg = reason
+          ? "⚠️ Could not save your latest changes to the server:\n" + reason + "\n\nYour work is still kept on this device — please fix this and try again, or contact support."
+          : "⚠️ Could not save your latest changes to the server — please check your internet connection. Your work is still kept on this device and will sync once you're back online.";
+        alert(msg);
       }
     };
 
     window._pushDebounceTimers = {};
+    window._pendingPushKeys = {}; // key -> true while a push for that key is scheduled or in-flight, not yet confirmed saved
     window.pushKeyToServer = function(key, attempt) {
       if (window.SYNC_KEYS.indexOf(key) === -1) return;
       attempt = attempt || 1;
+      window._pendingPushKeys[key] = true;
       if (attempt === 1) {
         if (window._pushDebounceTimers[key]) clearTimeout(window._pushDebounceTimers[key]);
         window._pushDebounceTimers[key] = setTimeout(function() { delete window._pushDebounceTimers[key]; window._doPushKeyToServer(key, 1); }, 600);
@@ -1186,18 +1201,42 @@
       var value; try { value = JSON.parse(raw); } catch (e) { value = raw; }
       window.apiFetch("/api/sync", { method: "POST", body: JSON.stringify({ key: key, value: value }) })
         .then(function(r) {
-          if (r.status === 401) { window.handleSessionExpired(); return; }
+          if (r.status === 401) { delete window._pendingPushKeys[key]; window.handleSessionExpired(); return; }
+          if (r.status === 400 || r.status === 403) {
+            // Not retryable: the server rejected this exact payload/permission, so trying again
+            // with the same data would just fail the same way. Fail fast with the real reason.
+            delete window._pendingPushKeys[key];
+            var msg = (r.body && r.body.message) || ("Server rejected the update (HTTP " + r.status + ").");
+            window.notifySyncFailure(key, msg);
+            window.updateCloudSyncIndicator("offline");
+            return;
+          }
           if (!r.body || !r.body.success) {
             if (attempt < 3) setTimeout(function() { window.pushKeyToServer(key, attempt + 1); }, 1500 * attempt);
-            else { window.notifySyncFailure(key); window.updateCloudSyncIndicator("offline"); }
+            else { delete window._pendingPushKeys[key]; window.notifySyncFailure(key); window.updateCloudSyncIndicator("offline"); }
           } else {
+            delete window._pendingPushKeys[key];
             window.updateCloudSyncIndicator("synced");
           }
         })
         .catch(function() {
           if (attempt < 3) setTimeout(function() { window.pushKeyToServer(key, attempt + 1); }, 1500 * attempt);
-          else { window.notifySyncFailure(key); window.updateCloudSyncIndicator("offline"); }
+          else { delete window._pendingPushKeys[key]; window.notifySyncFailure(key); window.updateCloudSyncIndicator("offline"); }
         });
+    };
+    // Waits for any scheduled/in-flight pushes to settle (success or final failure) before the
+    // caller proceeds to pull, so a pull can never race ahead of and overwrite a not-yet-confirmed
+    // local change. Bounded so a stuck push can't hang the caller forever.
+    window._waitForPendingPushes = function(maxWaitMs) {
+      maxWaitMs = maxWaitMs || 8000;
+      var start = Date.now();
+      return new Promise(function(resolve) {
+        (function poll() {
+          var stillPending = Object.keys(window._pendingPushKeys).length > 0;
+          if (!stillPending || (Date.now() - start) > maxWaitMs) { resolve(); return; }
+          setTimeout(poll, 150);
+        })();
+      });
     };
 
     (function() {
@@ -1216,6 +1255,7 @@
         window._suppressSyncPush = true;
         try {
           window.SYNC_KEYS.forEach(function(key) {
+            if (window._pendingPushKeys[key]) return; // a local change for this key hasn't been confirmed saved yet -- don't clobber it
             if (Object.prototype.hasOwnProperty.call(data, key)) localStorage.setItem(key, JSON.stringify(data[key]));
           });
         } finally { window._suppressSyncPush = false; }
@@ -2563,6 +2603,7 @@
     // disturbed; other tabs (Audit, Day Book, Staff, Reconciliation, Credit Bill) refresh in place.
     window.backgroundSyncCheck = function(forceRerender) {
       if (!window.currentUser) return;
+      if (Object.keys(window._pendingPushKeys).length > 0) return; // a local change is still being saved -- don't pull over it, try again next cycle
       window.pullAllFromServer().then(function(result) {
         if (result.authenticated && result.ok) {
           window.updateCloudSyncIndicator("synced");
