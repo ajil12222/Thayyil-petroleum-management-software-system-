@@ -199,6 +199,30 @@
     .row-archived .no-strike { text-decoration: none !important; }
     .dynamic-row { display: flex; gap: 0.5rem; margin-bottom: 0.5rem; align-items: center; }
     .dynamic-row input { flex: 1; }
+    /* Credit entry: customer/company, account number, vehicle, amount, then nozzle. */
+    #creditList .credit-entry-row { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(0,.9fr) minmax(0,.9fr) minmax(0,.8fr) minmax(0,1.1fr) auto; gap:.55rem; align-items:center; margin-bottom:.75rem; }
+    #creditList .credit-entry-row input, #creditList .credit-entry-row select { width:100%; min-width:0; }
+    #creditList .credit-entry-row .credit-name { grid-column:1; grid-row:1; }
+    #creditList .credit-entry-row .credit-customer-number { grid-column:2; grid-row:1; }
+    #creditList .credit-entry-row .credit-vehicle { grid-column:3; grid-row:1; }
+    #creditList .credit-entry-row .credit-amount { grid-column:4; grid-row:1; }
+    #creditList .credit-entry-row .credit-nozzle { grid-column:5; grid-row:1; min-height:44px; font-weight:700; border:2px solid #2563eb; border-radius:8px; padding:.55rem; background:var(--card-bg); }
+    #creditList .credit-entry-row .credit-remove { grid-column:6; grid-row:1; }
+    #creditList .credit-entry-row .credit-fuel-type { grid-column:1; grid-row:2; }
+    #creditList .credit-entry-row .credit-rate { grid-column:2; grid-row:2; }
+    #creditList .credit-entry-row .credit-litres { grid-column:3; grid-row:2; }
+    @media(max-width:760px) {
+      #creditList .credit-entry-row { grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:.5rem; }
+      #creditList .credit-entry-row .credit-name { grid-column:1 / -1; grid-row:1; }
+      #creditList .credit-entry-row .credit-customer-number { grid-column:1; grid-row:2; }
+      #creditList .credit-entry-row .credit-vehicle { grid-column:2; grid-row:2; }
+      #creditList .credit-entry-row .credit-amount { grid-column:1; grid-row:3; }
+      #creditList .credit-entry-row .credit-nozzle { grid-column:2; grid-row:3; }
+      #creditList .credit-entry-row .credit-fuel-type { grid-column:1; grid-row:4; }
+      #creditList .credit-entry-row .credit-rate { grid-column:2; grid-row:4; }
+      #creditList .credit-entry-row .credit-litres { grid-column:1; grid-row:5; }
+      #creditList .credit-entry-row .credit-remove { grid-column:2; grid-row:5; justify-self:end; }
+    }
     .profile-card { display: flex; flex-direction: column; align-items: flex-end; text-align: right; line-height: 1.25; }
     .contacts-badge-container { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; margin-top: 3px; }
     .call-link { color: #3b82f6; text-decoration: none; font-weight: 600; display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.72rem; }
@@ -1597,7 +1621,14 @@
         card.innerHTML = '<div class="nozzle-pair-header"><strong>' + n.label + '</strong><span id="nozzle_subtotal_' + n.id + '" style="font-size:0.75rem; font-weight:700; color:#3b82f6;">0.00 L (₹ 0)</span></div><div class="grid grid-2"><div><label style="font-size:0.75rem;">OPENING ' + (autoOp ? '<span style="color:#16a34a;">(Locked)</span>' : '') + '</label><input type="number" step="0.01" id="opening_' + n.id + '" value="' + autoOp + '" oninput="window.autoCalculateSales()" placeholder="0.00" ' + opReadonlyAttr + '></div><div><label style="font-size:0.75rem;">CLOSING</label><input type="number" step="0.01" id="closing_' + n.id + '" value="' + draftCl + '" oninput="window.autoCalculateSales()" placeholder="0.00"></div></div>';
         container.appendChild(card);
       }
-      window.autoCalculateSales();
+      document.querySelectorAll("#creditList .credit-nozzle").forEach(function(nozzleEl) {
+        var oldValue = nozzleEl.value; var row = nozzleEl.closest(".credit-entry-row"); var current = window.nozzleConfigMap[val] || [];
+        nozzleEl.innerHTML = '<option value="">Select Nozzle</option>';
+        current.forEach(function(n) { var opt = document.createElement("option"); opt.value = n.id; opt.textContent = n.label; nozzleEl.appendChild(opt); });
+        if (current.some(function(n) { return String(n.id) === String(oldValue); })) { nozzleEl.value = oldValue; window.refreshCreditRowRate(nozzleEl); }
+        else { nozzleEl.value = ""; row.querySelector(".credit-fuel-type").value = ""; row.querySelector(".credit-rate").value = ""; row.querySelector(".credit-amount").value = ""; }
+      });
+      window.autoCalculateSales(); window.updateCreditTotalDisplay();
     };
 
     // Lets Admin/Manager/Accountant correct a nozzle's stored "opening reading"
@@ -1633,7 +1664,7 @@
       document.querySelectorAll("#advanceListContainer .advance-amount").forEach(function(inp) { draft.advances.push(inp.value); });
       document.querySelectorAll("#ownerGpayListContainer .dynamic-row").forEach(function(row) { draft.ownerGpay.push({ name: row.querySelector(".owner-gpay-name").value, amount: row.querySelector(".owner-gpay-amount").value }); });
       document.querySelectorAll("#hppayListContainer .dynamic-row").forEach(function(row) { draft.hppayList.push({ name: row.querySelector(".hppay-name").value, amount: row.querySelector(".hppay-amount").value }); });
-      document.querySelectorAll("#creditList .dynamic-row").forEach(function(row) { var vEl = row.querySelector(".credit-vehicle"); var typeEl = row.querySelector(".credit-fuel-type"), qtyEl = row.querySelector(".credit-litres"), rateEl = row.querySelector(".credit-rate"); draft.credits.push({ name: row.querySelector(".credit-name").value, vehicle: vEl ? vEl.value : "", amount: row.querySelector(".credit-amount").value, fuelType: typeEl ? typeEl.value : "", litres: qtyEl ? qtyEl.value : "", fuelRate: rateEl ? rateEl.value : "" }); });
+      document.querySelectorAll("#creditList .credit-entry-row").forEach(function(row) { var vEl = row.querySelector(".credit-vehicle"); var typeEl = row.querySelector(".credit-fuel-type"), qtyEl = row.querySelector(".credit-litres"), rateEl = row.querySelector(".credit-rate"); draft.credits.push({ name: row.querySelector(".credit-name").value, customerNumber: row.querySelector(".credit-customer-number") ? row.querySelector(".credit-customer-number").value : "", vehicle: vEl ? vEl.value : "", amount: row.querySelector(".credit-amount").value, fuelType: typeEl ? typeEl.value : "", litres: qtyEl ? qtyEl.value : "", fuelRate: rateEl ? rateEl.value : "", nozzleId: row.querySelector(".credit-nozzle") ? row.querySelector(".credit-nozzle").value : "" }); });
       var select = document.getElementById("nozzleSelect"); var nozzles = window.nozzleConfigMap[select.value] || [];
       nozzles.forEach(function(n) { var opEl = document.getElementById("opening_" + n.id); if (opEl) draft.openings["nozzle_" + n.id] = opEl.value; var clEl = document.getElementById("closing_" + n.id); if (clEl) draft.closings["nozzle_" + n.id] = clEl.value; });
       localStorage.setItem("pump_active_draft", JSON.stringify(draft));
@@ -1655,7 +1686,7 @@
       if (draft && draft.shiftSelect) document.getElementById("shiftSelect").value = draft.shiftSelect;
       if (draft && draft.nozzleSelect) document.getElementById("nozzleSelect").value = draft.nozzleSelect;
       window.onShiftOrNozzleChange();
-      if (!draft) { if (!document.querySelector("#creditList .dynamic-row")) window.addCreditRow("", "", ""); return; }
+      if (!draft) { if (!document.querySelector("#creditList .credit-entry-row")) window.addCreditRow("", "", ""); return; }
       try {
         if (draft.testDieselLitres !== undefined) document.getElementById("testDieselLitres").value = draft.testDieselLitres;
         if (draft.testPetrolLitres !== undefined) document.getElementById("testPetrolLitres").value = draft.testPetrolLitres;
@@ -1670,13 +1701,13 @@
         if (draft.advances && draft.advances.length > 0) { var advContainer = document.getElementById("advanceListContainer"); advContainer.innerHTML = ""; draft.advances.forEach(function(val) { window.addAdvanceRow(val); }); }
         if (draft.ownerGpay && draft.ownerGpay.length > 0) { var ogContainer = document.getElementById("ownerGpayListContainer"); ogContainer.innerHTML = ""; draft.ownerGpay.forEach(function(item) { window.addOwnerGpayRow(item.name || '', item.amount); }); }
         if (draft.hppayList && draft.hppayList.length > 0) { var hpContainer = document.getElementById("hppayListContainer"); hpContainer.innerHTML = ""; draft.hppayList.forEach(function(item) { window.addHpPayRow(item.name || '', item.amount); }); }
-        if (draft.credits && draft.credits.length > 0) { var credContainer = document.getElementById("creditList"); credContainer.innerHTML = ""; draft.credits.forEach(function(item) { window.addCreditRow(item.name, item.vehicle || "", item.amount, item.fuelType || "", item.litres, item.fuelRate); }); }
+        if (draft.credits && draft.credits.length > 0) { var credContainer = document.getElementById("creditList"); credContainer.innerHTML = ""; draft.credits.forEach(function(item) { window.addCreditRow(item.name, item.vehicle || "", item.amount, item.fuelType || "", item.litres, item.fuelRate, item.nozzleId || "", item.customerNumber || ""); }); }
         // Opening readings are only ever typed in by Admin/Manager/Accountant (the field is
         // readonly for shift staff), so only restore a drafted opening value into a field
         // that is currently editable -- this never overrides the live continuity value
         // that operators depend on.
         if (draft.openings) { Object.keys(draft.openings).forEach(function(k) { var nid = k.replace("nozzle_", ""); var opEl = document.getElementById("opening_" + nid); if (opEl && !opEl.readOnly && draft.openings[k] !== "") opEl.value = draft.openings[k]; }); }
-        if (!document.querySelector("#creditList .dynamic-row")) window.addCreditRow("", "", "");
+        if (!document.querySelector("#creditList .credit-entry-row")) window.addCreditRow("", "", "");
         window.autoCalculateSales();
       } catch (e) { console.error("Draft load error", e); }
     };
@@ -1710,41 +1741,56 @@
       var rate = Number(raw); return isFinite(rate) && rate > 0 ? rate : 0;
     };
     window.refreshCreditRowRate = function(selectEl) {
-      var row = selectEl && selectEl.closest(".dynamic-row"); if (!row) return;
-      var rate = window.getCreditFuelRate(selectEl.value); var rateEl = row.querySelector(".credit-rate");
+      var row = selectEl && selectEl.closest(".credit-entry-row"); if (!row) return;
+      var nozzleId = selectEl.value; var setup = document.getElementById("nozzleSelect");
+      var nozzles = setup ? (window.nozzleConfigMap[setup.value] || []) : [];
+      var nozzle = nozzles.find(function(n) { return String(n.id) === String(nozzleId); });
+      var fuelType = nozzle ? nozzle.fuel : "";
+      var fuelEl = row.querySelector(".credit-fuel-type"); var rateEl = row.querySelector(".credit-rate");
+      if (fuelEl) fuelEl.value = fuelType;
+      var rate = fuelType ? window.getCreditFuelRate(fuelType) : 0;
       if (rateEl) rateEl.value = rate ? rate.toFixed(2) : "";
       window.calculateCreditRowAmount(row); window.saveDraftEntries();
     };
     window.calculateCreditRowAmount = function(row) {
-      if (!row) return; var qtyEl = row.querySelector(".credit-litres"); var rateEl = row.querySelector(".credit-rate"); var amtEl = row.querySelector(".credit-amount");
-      var qty = Number(qtyEl && qtyEl.value); var rate = Number(rateEl && rateEl.value);
-      if (amtEl && qty > 0 && rate > 0) amtEl.value = window.roundCurr(qty * rate).toFixed(2);
-      else if (amtEl && qtyEl && qtyEl.value !== "") amtEl.value = "";
-      window.autoCalculateSales(); window.updateCreditTotalDisplay();
+      if (!row) return;
+      var amtEl = row.querySelector(".credit-amount"), rateEl = row.querySelector(".credit-rate"), qtyEl = row.querySelector(".credit-litres");
+      var amount = Number(amtEl && amtEl.value), rate = Number(rateEl && rateEl.value);
+      if (qtyEl) qtyEl.value = (amount > 0 && rate > 0) ? (amount / rate).toFixed(3) : "";
+      window.autoCalculateSales(); window.updateCreditTotalDisplay(); window.saveDraftEntries();
     };
-    window.addCreditRow = function(name, vehicle, amount, fuelType, litres, rate) {
+    window.addCreditRow = function(name, vehicle, amount, fuelType, litres, rate, nozzleId, customerNumber) {
       if (amount === undefined && vehicle !== undefined && typeof vehicle === "number") { amount = vehicle; vehicle = ""; }
       if (vehicle === undefined) vehicle = "";
-      var list = document.getElementById("creditList"); if (!list) return; var row = document.createElement("div"); row.className = "dynamic-row";
+      var list = document.getElementById("creditList"); if (!list) return;
+      var row = document.createElement("div"); row.className = "credit-entry-row";
       var safe = function(v) { return String(v === undefined || v === null ? "" : v).replace(/&/g,"&amp;").replace(/\"/g,"&quot;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); };
-      var legacyAmount = amount !== undefined && amount !== null ? amount : "";
-      row.innerHTML = '<input type="text" placeholder="Customer / Company Name" class="credit-name" value="' + safe(name) + '" oninput="window.autoCalculateSales()">' +
-        '<input type="text" placeholder="Vehicle No. (optional)" class="credit-vehicle" value="' + safe(vehicle) + '" oninput="window.saveDraftEntries()">' +
-        '<select class="credit-fuel-type" aria-label="Fuel Type" onchange="window.refreshCreditRowRate(this)"><option value="">Fuel Type</option><option value="Diesel">Diesel</option><option value="Petrol">Petrol</option></select>' +
-        '<input type="number" min="0" step="0.001" placeholder="Quantity (L)" class="credit-litres" value="' + safe(litres) + '" oninput="window.calculateCreditRowAmount(this.parentElement); window.saveDraftEntries()">' +
+      var nozzleOptions = '<option value="">Select Nozzle</option>';
+      var setup = document.getElementById("nozzleSelect"); var nozzles = setup ? (window.nozzleConfigMap[setup.value] || []) : [];
+      nozzles.forEach(function(n) { nozzleOptions += '<option value="' + n.id + '">' + safe(n.label) + '</option>'; });
+      row.innerHTML = '<input type="text" placeholder="Customer / Company Name" class="credit-name" value="' + safe(name) + '" oninput="window.autoCalculateSales(); window.saveDraftEntries()">' +
+        '<input type="text" placeholder="Company / Customer No." class="credit-customer-number" value="' + safe(customerNumber) + '" oninput="window.saveDraftEntries()">' +
+        '<input type="text" placeholder="Vehicle Number" class="credit-vehicle" value="' + safe(vehicle) + '" oninput="window.saveDraftEntries()">' +
+        '<input type="number" min="0" step="0.01" placeholder="Amount (₹)" class="credit-amount" value="' + safe(amount) + '" oninput="window.calculateCreditRowAmount(this.parentElement)">' +
+        '<select class="credit-nozzle" aria-label="Select Nozzle" onchange="window.refreshCreditRowRate(this)">' + nozzleOptions + '</select>' +
+        '<button type="button" class="credit-remove" aria-label="Remove credit record" onclick="this.parentElement.remove(); window.autoCalculateSales(); window.updateCreditTotalDisplay(); window.saveDraftEntries();" style="background:#fee2e2;color:#dc2626;border:1px solid #fecaca;border-radius:6px;padding:.6rem .8rem;cursor:pointer;font-size:1.1rem;">&times;</button>' +
+        '<input type="text" class="credit-fuel-type" placeholder="Fuel Type (automatic)" value="' + safe(fuelType) + '" readonly>' +
         '<input type="number" step="0.01" placeholder="Rate (₹/L)" class="credit-rate" value="' + safe(rate) + '" readonly>' +
-        '<input type="number" step="0.01" placeholder="Amount (₹)" class="credit-amount" value="' + safe(legacyAmount) + '" readonly>' +
-        '<button type="button" onclick="this.parentElement.remove(); window.autoCalculateSales(); window.updateCreditTotalDisplay(); window.saveDraftEntries();" style="background:#fee2e2; color:#dc2626; border:1px solid #fecaca; border-radius:4px; padding:0.6rem 0.8rem; cursor:pointer;">&times;</button>';
+        '<input type="number" min="0" step="0.001" placeholder="Quantity (L)" class="credit-litres" value="' + safe(litres) + '" readonly>';
       list.appendChild(row);
-      var typeEl = row.querySelector(".credit-fuel-type"); if (fuelType) typeEl.value = fuelType;
-      if (fuelType && (rate === undefined || rate === null || rate === "")) window.refreshCreditRowRate(typeEl);
-      if (fuelType && litres !== undefined && litres !== "") window.calculateCreditRowAmount(row);
+      var nozzleEl = row.querySelector(".credit-nozzle");
+      if (nozzleId && nozzles.some(function(n) { return String(n.id) === String(nozzleId); })) nozzleEl.value = String(nozzleId);
+      else if (fuelType && nozzles.length === 1) nozzleEl.value = String(nozzles[0].id);
+      // When editing a saved record, retain its historical fuel rate snapshot.
+      if (nozzleEl.value && !(window.activeEditId && Number(rate) > 0)) window.refreshCreditRowRate(nozzleEl);
+      else if (fuelType) row.querySelector(".credit-fuel-type").value = fuelType;
+      if (amount !== undefined && amount !== "" && row.querySelector(".credit-rate").value) window.calculateCreditRowAmount(row);
       window.autoCalculateSales(); window.updateCreditTotalDisplay();
     };
 
     window.updateCreditTotalDisplay = function() {
       var totalCredit = 0;
-      document.querySelectorAll("#creditList .dynamic-row").forEach(function(row) { totalCredit += window.roundCurr(row.querySelector(".credit-amount").value); });
+      document.querySelectorAll("#creditList .credit-entry-row").forEach(function(row) { totalCredit += window.roundCurr(row.querySelector(".credit-amount").value); });
       var headerEl = document.getElementById("creditSalesHeaderTotal");
       if (headerEl) headerEl.innerText = totalCredit > 0 ? "Total: ₹ " + window.fmtCurr(totalCredit) : "";
     };
@@ -1801,7 +1847,7 @@
       var gpay = window.roundCurr(document.getElementById("gpaySales").value);
       var jump = window.roundCurr(document.getElementById("jumpSales").value);
       var totalCredit = 0;
-      document.querySelectorAll("#creditList .dynamic-row").forEach(function(row) { totalCredit += window.roundCurr(row.querySelector(".credit-amount").value); });
+      document.querySelectorAll("#creditList .credit-entry-row").forEach(function(row) { totalCredit += window.roundCurr(row.querySelector(".credit-amount").value); });
       window.updateCreditTotalDisplay();
       var totalCol = window.roundCurr(cash + coins + card + gpay + jump + totalHpPay + totalOwnerGpay + totalCredit + totalTestingAmount + totalAdvance);
       var diff = window.roundCurr(totalCol - totalSales);
@@ -1859,15 +1905,15 @@
       }
       window.isSubmittingShift = true;
       if (sBtn) { sBtn.disabled = true; sBtn.innerText = "Submitting..."; }
-      var creditRows = document.querySelectorAll("#creditList .dynamic-row"); var creditRecords = []; var parsedCreditItems = [];
+      var creditRows = document.querySelectorAll("#creditList .credit-entry-row"); var creditRecords = []; var parsedCreditItems = [];
       for (var cr = 0; cr < creditRows.length; cr++) {
         var cName = creditRows[cr].querySelector(".credit-name").value.trim();
-        var vehEl = creditRows[cr].querySelector(".credit-vehicle"); var cVeh = vehEl ? vehEl.value.trim() : "";
+        var vehEl = creditRows[cr].querySelector(".credit-vehicle"); var cVeh = vehEl ? vehEl.value.trim() : ""; var cCustomerNoEl = creditRows[cr].querySelector(".credit-customer-number"); var cCustomerNo = cCustomerNoEl ? cCustomerNoEl.value.trim() : "";
         var cAmt = window.roundCurr(creditRows[cr].querySelector(".credit-amount").value);
-        var cFuelEl = creditRows[cr].querySelector(".credit-fuel-type"), cQtyEl = creditRows[cr].querySelector(".credit-litres"), cRateEl = creditRows[cr].querySelector(".credit-rate");
-        var cFuelType = cFuelEl ? cFuelEl.value : "", cLitres = cQtyEl ? Number(cQtyEl.value) : 0, cFuelRate = cRateEl ? Number(cRateEl.value) : 0;
+        var cFuelEl = creditRows[cr].querySelector(".credit-fuel-type"), cQtyEl = creditRows[cr].querySelector(".credit-litres"), cRateEl = creditRows[cr].querySelector(".credit-rate"), cNozzleEl = creditRows[cr].querySelector(".credit-nozzle");
+        var cFuelType = cFuelEl ? cFuelEl.value : "", cLitres = cQtyEl ? Number(cQtyEl.value) : 0, cFuelRate = cRateEl ? Number(cRateEl.value) : 0, cNozzleId = cNozzleEl ? cNozzleEl.value : "";
         if (cAmt > 0 && cName === "") { alert("Customer Name is mandatory for all credit entries!"); window.isSubmittingShift = false; if (sBtn) { sBtn.disabled = false; sBtn.innerText = window.i18n[window.currentLang].submitShift; } return; }
-        if (cAmt > 0) { if (cFuelEl && !window.activeEditId && (!cFuelType || !(cLitres > 0) || !(cFuelRate > 0))) { alert("Please select Diesel/Petrol and enter a valid quantity for every new credit entry."); window.isSubmittingShift = false; if (sBtn) { sBtn.disabled = false; sBtn.innerText = window.i18n[window.currentLang].submitShift; } return; } creditRecords.push(cName + (cVeh ? " (" + cVeh + ")" : "") + ": ₹ " + window.fmtCurr(cAmt)); parsedCreditItems.push({ name: cName, vehicle: cVeh, amount: cAmt, fuelType: cFuelType || "", litres: cLitres || 0, fuelRate: cFuelRate || 0 }); }
+        if (cAmt > 0) { if (cFuelEl && !window.activeEditId && (!cNozzleId || !cFuelType || !(cLitres > 0) || !(cFuelRate > 0))) { alert("Please enter the amount and select a Nozzle Number for every new credit entry. Fuel type, rate and litres are calculated automatically."); window.isSubmittingShift = false; if (sBtn) { sBtn.disabled = false; sBtn.innerText = window.i18n[window.currentLang].submitShift; } return; } creditRecords.push(cName + (cVeh ? " (" + cVeh + ")" : "") + ": ₹ " + window.fmtCurr(cAmt)); parsedCreditItems.push({ name: cName, customerNumber: cCustomerNo, vehicle: cVeh, amount: cAmt, fuelType: cFuelType || "", litres: cLitres || 0, fuelRate: cFuelRate || 0, nozzleId: cNozzleId || "" }); }
       }
       var savedReadings = {}; try { savedReadings = JSON.parse(localStorage.getItem("pump_last_readings")) || {}; } catch(e) {}
       for (var k = 0; k < calc.nozzles.length; k++) { var closingVal = document.getElementById("closing_" + calc.nozzles[k].id).value; if (closingVal) savedReadings["nozzle_" + calc.nozzles[k].id] = closingVal; }
@@ -1930,7 +1976,7 @@
       var ogList = document.getElementById("ownerGpayListContainer"); ogList.innerHTML = "";
       if (target.ownerGpayItems && target.ownerGpayItems.length > 0) { target.ownerGpayItems.forEach(function(item) { window.addOwnerGpayRow(item.name, item.amount); }); } else if (target.ownerGpay > 0) { window.addOwnerGpayRow('', target.ownerGpay); } else { window.addOwnerGpayRow('', ''); }
       var creditContainer = document.getElementById("creditList"); creditContainer.innerHTML = "";
-      if (target.creditItems && target.creditItems.length > 0) { target.creditItems.forEach(function(item) { window.addCreditRow(item.name, item.vehicle || "", item.amount, item.fuelType || "", item.litres, item.fuelRate); }); } else if (target.creditTotal > 0) { window.addCreditRow("Credit Customer", "", target.creditTotal); } else { window.addCreditRow("", "", ""); }
+      if (target.creditItems && target.creditItems.length > 0) { target.creditItems.forEach(function(item) { window.addCreditRow(item.name, item.vehicle || "", item.amount, item.fuelType || "", item.litres, item.fuelRate, item.nozzleId || "", item.customerNumber || ""); }); } else if (target.creditTotal > 0) { window.addCreditRow("Credit Customer", "", target.creditTotal); } else { window.addCreditRow("", "", ""); }
       var advList = document.getElementById("advanceListContainer"); advList.innerHTML = "";
       if (target.advanceTaken > 0) window.addAdvanceRow(target.advanceTaken); else window.addAdvanceRow('');
       document.getElementById("shiftFeedback").value = target.feedback === "-" ? "" : target.feedback;
@@ -2004,7 +2050,7 @@
         });
       }
       var creditDetailsHtml = "";
-      if (rec.creditItems && rec.creditItems.length > 0) { rec.creditItems.forEach(function(ci) { creditDetailsHtml += '<div class="receipt-line" style="padding-left:0.5rem; color:#475569;"><span>• ' + ci.name + (ci.vehicle ? ' [' + ci.vehicle + ']' : '') + '</span><span>₹ ' + window.fmtCurr(ci.amount) + '</span></div>'; }); }
+      if (rec.creditItems && rec.creditItems.length > 0) { rec.creditItems.forEach(function(ci) { creditDetailsHtml += '<div class="receipt-line" style="padding-left:0.5rem; color:#475569;"><span>• ' + ci.name + (ci.customerNumber ? ' (' + ci.customerNumber + ')' : '') + (ci.vehicle ? ' [' + ci.vehicle + ']' : '') + '</span><span>₹ ' + window.fmtCurr(ci.amount) + '</span></div>'; }); }
       var hppayBreakdownHtml = "";
       if (rec.hppayItems && rec.hppayItems.length > 0) { rec.hppayItems.forEach(function(item) { hppayBreakdownHtml += '<div class="receipt-line" style="padding-left:0.5rem; color:#475569; font-size:0.8rem;"><span>• ' + (item.name || 'HP Pay') + '</span><span>₹ ' + window.fmtCurr(item.amount) + '</span></div>'; }); }
       var ownerGpayBreakdownHtml = "";
@@ -2144,7 +2190,7 @@
         if (isPrivileged) { var editBtn = !s.isArchived ? '<button onclick="window.startEditRecord(' + s.id + ')" class="btn btn-warning no-print no-strike" style="padding:3px 7px; font-size:11px; margin-right:4px;">Re-Edit</button>' : ''; var printSlipBtn = '<button onclick="window.showReceiptModal(' + s.id + ')" class="btn btn-secondary no-print no-strike" style="padding:3px 7px; font-size:12px;" title="Print Handover Slip">🖨️</button>'; actionBtns = editBtn + printSlipBtn; }
         else { actionBtns = '<button onclick="window.showReceiptModal(' + s.id + ')" class="btn btn-secondary no-print no-strike" style="padding:3px 7px; font-size:12px;" title="Print Handover Slip">🖨️</button>'; }
         var creditVal = "-";
-        if (s.creditTotal > 0) { creditVal = '<div style="font-weight:700;">₹ ' + window.fmtCurr(s.creditTotal) + '</div>'; if (s.creditItems && s.creditItems.length > 0) { creditVal += '<div style="font-size:0.75rem; color:var(--text-muted);">'; s.creditItems.forEach(function(ci) { creditVal += '<div>• ' + ci.name + (ci.vehicle ? ' [' + ci.vehicle + ']' : '') + ': ₹ ' + window.fmtCurr(ci.amount) + '</div>'; }); creditVal += '</div>'; } else if (s.creditDetails && s.creditDetails !== "-") { var items = s.creditDetails.split(","); creditVal += '<div style="font-size:0.75rem; color:var(--text-muted);">'; items.forEach(function(ci) { creditVal += '<div>• ' + ci.trim() + '</div>'; }); creditVal += '</div>'; } }
+        if (s.creditTotal > 0) { creditVal = '<div style="font-weight:700;">₹ ' + window.fmtCurr(s.creditTotal) + '</div>'; if (s.creditItems && s.creditItems.length > 0) { creditVal += '<div style="font-size:0.75rem; color:var(--text-muted);">'; s.creditItems.forEach(function(ci) { creditVal += '<div>• ' + ci.name + (ci.customerNumber ? ' (' + ci.customerNumber + ')' : '') + (ci.vehicle ? ' [' + ci.vehicle + ']' : '') + ': ₹ ' + window.fmtCurr(ci.amount) + '</div>'; }); creditVal += '</div>'; } else if (s.creditDetails && s.creditDetails !== "-") { var items = s.creditDetails.split(","); creditVal += '<div style="font-size:0.75rem; color:var(--text-muted);">'; items.forEach(function(ci) { creditVal += '<div>• ' + ci.trim() + '</div>'; }); creditVal += '</div>'; } }
         var hppayDisplay = "-";
         if (s.hppay > 0) { hppayDisplay = '<div style="color:#d97706; font-weight:600;">₹ ' + window.fmtCurr(s.hppay) + '</div>'; if (s.hppayItems && s.hppayItems.length > 0) { hppayDisplay += '<div style="font-size:0.75rem; color:var(--text-muted);">'; s.hppayItems.forEach(function(it) { hppayDisplay += '<div>• ' + (it.name || 'HP') + ': ₹' + window.fmtCurr(it.amount) + '</div>'; }); hppayDisplay += '</div>'; } }
         var ownerGpayDisplay = "-";
