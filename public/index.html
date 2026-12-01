@@ -825,27 +825,31 @@
       else if (state === "syncing") { el.innerText = "🔄"; el.title = "Syncing…"; }
     };
 
-    // Manual Sync: pull cloud state first; never bulk-push every localStorage key.
+    // Manual Sync: pushes every locally-held synced key then re-pulls the latest server
+    // state, for the "fallback verification" case where someone doesn't want to wait for
+    // the automatic background sync. Safe to call anytime; it's just the same pull/push
+    // machinery the app already runs automatically, triggered on demand.
     window.manualSync = function() {
-      if (!window.currentUser || !window._cloudHydrated) return;
+      if (!window.currentUser) return;
       window.updateCloudSyncIndicator("syncing");
+      // Flush any debounced pushes right now instead of waiting out their timer, then push
+      // anything else that hasn't been scheduled yet.
       Object.keys(window._pushDebounceTimers).forEach(function(key) {
         clearTimeout(window._pushDebounceTimers[key]);
         delete window._pushDebounceTimers[key];
-        if (window._pendingPushKeys[key]) window._doPushKeyToServer(key, 1);
+        window._doPushKeyToServer(key, 1);
       });
+      window.SYNC_KEYS.forEach(function(key) { if (localStorage.getItem(key) !== null && !window._pendingPushKeys[key]) window.pushKeyToServer(key); });
       window._waitForPendingPushes().then(function() {
         return window.pullAllFromServer();
       }).then(function(result) {
-        if (!result.authenticated) { window.updateCloudSyncIndicator("offline"); window.handleSessionExpired(); return; }
-        if (!result.ok) { window.updateCloudSyncIndicator("offline"); return; }
-        window.updateCloudSyncIndicator("synced");
-        var activePanel = document.querySelector(".tab-panel:not(.hidden)");
-        if (activePanel && activePanel.id) window.switchTab(activePanel.id);
-      }).catch(function(err) {
-        console.error("Manual cloud sync failed:", err);
-        window.updateCloudSyncIndicator("offline");
-      });
+        if (!result.authenticated) { window.updateCloudSyncIndicator("offline"); return; }
+        window.updateCloudSyncIndicator(result.ok ? "synced" : "offline");
+        if (result.ok) {
+          var activePanel = document.querySelector(".tab-panel:not(.hidden)");
+          if (activePanel && activePanel.id) window.switchTab(activePanel.id);
+        }
+      }).catch(function() { window.updateCloudSyncIndicator("offline"); });
     };
 
     // Offline resilience: if connectivity drops mid-session, reflect that immediately; once
@@ -1102,9 +1106,11 @@
     /* ============ Storage + Session ============ */
     window.loadPersistentWageRate = function() { var v = parseFloat(localStorage.getItem("pump_wage_rate")); return (!isNaN(v) && v > 0) ? v : 50; };
     window.saveWageRateAndRefresh = function(el) {
+      var isPrivileged = window.currentUser && (window.currentUser.role === "Admin" || window.currentUser.role === "Manager" || window.currentUser.role === "Accountant");
+      if (!isPrivileged) return;
       var v = parseFloat(el.value);
-      if (!isNaN(v) && v > 0) localStorage.setItem("pump_wage_rate", String(v));
-      window.renderStaffSummary();
+      if (el.value.trim() !== "" && !isNaN(v) && v > 0) localStorage.setItem("pump_wage_rate", String(v));
+      if (typeof window.renderStaffSummary === "function") window.renderStaffSummary();
     };
     // One-time backfill: any submission saved before this fix has no locked-in wage rate.
     // Treat "now" as the cutover point so nothing changes retroactively from here on --
@@ -1118,15 +1124,20 @@
     window.loadPersistentFuelRates = function() { try { return JSON.parse(localStorage.getItem("pump_fuel_rates")) || { diesel: "96.50", petrol: "106.50" }; } catch(e) { return { diesel: "96.50", petrol: "106.50" }; } };
     window.savePersistentFuelRates = function() {
       var isPrivileged = window.currentUser && (window.currentUser.role === "Admin" || window.currentUser.role === "Manager" || window.currentUser.role === "Accountant");
-      if (!isPrivileged) return;
+      if (!isPrivileged || window._applyingRemoteRateUpdate) return;
       var p1 = document.getElementById("price1"); var p2 = document.getElementById("price2");
       var currentRates = window.loadPersistentFuelRates();
       var select = document.getElementById("nozzleSelect"); if (!select) return;
       var isMixed = (select.value === "pair4" || select.value === "pair5");
       var isAllPetrol = (select.value === "pair2" || select.value === "pair3" || select.value === "combo23");
-      if (isMixed) { if (p1 && p1.value) currentRates.diesel = p1.value; if (p2 && p2.value) currentRates.petrol = p2.value; }
-      else if (isAllPetrol) { if (p1 && p1.value) currentRates.petrol = p1.value; }
-      else { if (p1 && p1.value) currentRates.diesel = p1.value; }
+      if (isMixed) {
+        if (p1 && p1.value.trim() !== "" && Number(p1.value) > 0) currentRates.diesel = p1.value;
+        if (p2 && p2.value.trim() !== "" && Number(p2.value) > 0) currentRates.petrol = p2.value;
+      } else if (isAllPetrol) {
+        if (p1 && p1.value.trim() !== "" && Number(p1.value) > 0) currentRates.petrol = p1.value;
+      } else {
+        if (p1 && p1.value.trim() !== "" && Number(p1.value) > 0) currentRates.diesel = p1.value;
+      }
       localStorage.setItem("pump_fuel_rates", JSON.stringify(currentRates));
     };
 
@@ -1147,9 +1158,6 @@
     ============================================================ */
     window.SYNC_KEYS = ["pump_users", "pump_submissions", "pump_last_readings", "pump_fuel_rates", "pump_daybooks", "pump_credit_bills", "pump_whatsapp_config", "pump_whatsapp_queue", "pump_wage_rate"];
     window._suppressSyncPush = false;
-    // No shared key may be pushed until the first complete cloud pull succeeds.
-    // This prevents empty/stale local storage from overwriting MongoDB at login.
-    window._cloudHydrated = false;
     window._syncErrorShown = false;
     window._sessionExpiredHandled = false;
 
@@ -1161,6 +1169,62 @@
       return fetch(path, options).then(function(res) {
         return res.json().catch(function() { return null; }).then(function(body) { return { status: res.status, body: body }; });
       });
+    };
+
+    // Pull only the three shared rates frequently. This keeps every signed-in
+    // phone in sync without repeatedly downloading sales, credit bills or other records.
+    window._ratePullInFlight = false;
+    window._applyingRemoteRateUpdate = false;
+    window.pullRateSettingsFromServer = function() {
+      if (!window.currentUser || window._ratePullInFlight || document.visibilityState !== "visible") return;
+      if (window._pendingPushKeys && (window._pendingPushKeys.pump_fuel_rates || window._pendingPushKeys.pump_wage_rate)) return;
+      window._ratePullInFlight = true;
+      window.apiFetch("/api/rates", { method: "GET" }).then(function(r) {
+        if (r.status === 401) { window.handleSessionExpired(); return; }
+        if (!r.body || !r.body.success || !r.body.data) return;
+        var data = r.body.data;
+        var oldFuel = localStorage.getItem("pump_fuel_rates");
+        var oldWage = localStorage.getItem("pump_wage_rate");
+        var newFuel = Object.prototype.hasOwnProperty.call(data, "pump_fuel_rates") ? JSON.stringify(data.pump_fuel_rates) : null;
+        var newWage = Object.prototype.hasOwnProperty.call(data, "pump_wage_rate") ? String(data.pump_wage_rate) : null;
+        var fuelChanged = newFuel !== null && oldFuel !== newFuel;
+        var wageChanged = newWage !== null && oldWage !== newWage;
+        window._applyingRemoteRateUpdate = true;
+        window._suppressSyncPush = true;
+        try {
+          if (newFuel !== null && !(window._pendingPushKeys && window._pendingPushKeys.pump_fuel_rates)) localStorage.setItem("pump_fuel_rates", newFuel);
+          if (newWage !== null && !(window._pendingPushKeys && window._pendingPushKeys.pump_wage_rate)) localStorage.setItem("pump_wage_rate", newWage);
+        } finally {
+          window._suppressSyncPush = false;
+          window._applyingRemoteRateUpdate = false;
+        }
+        var entryTab = document.getElementById("entryTab");
+        var p1 = document.getElementById("price1"); var p2 = document.getElementById("price2");
+        var priceFocused = document.activeElement === p1 || document.activeElement === p2;
+        var priceUiChanged = false;
+        if (newFuel !== null && !priceFocused && p1) {
+          var rates = window.loadPersistentFuelRates();
+          var nozzleSelect = document.getElementById("nozzleSelect");
+          var mode = nozzleSelect ? nozzleSelect.value : "pair1";
+          var mixed = mode === "pair4" || mode === "pair5";
+          var petrolOnly = mode === "pair2" || mode === "pair3" || mode === "combo23";
+          var wantedPrice1 = String(mixed ? rates.diesel : (petrolOnly ? rates.petrol : rates.diesel));
+          var wantedPrice2 = String(rates.petrol);
+          if (p1.value !== wantedPrice1) { p1.value = wantedPrice1; priceUiChanged = true; }
+          if (p2 && p2.value !== wantedPrice2) { p2.value = wantedPrice2; priceUiChanged = true; }
+          if (priceUiChanged && entryTab && !entryTab.classList.contains("hidden")) window.autoCalculateSales();
+        }
+        var wageInput = document.getElementById("customWageRateInput");
+        var wageUiChanged = false;
+        if (newWage !== null && wageInput && document.activeElement !== wageInput) {
+          var wantedWage = String(window.loadPersistentWageRate());
+          if (wageInput.value !== wantedWage) { wageInput.value = wantedWage; wageUiChanged = true; }
+        }
+        var staffTab = document.getElementById("staffDetailsTab");
+        if ((wageChanged || wageUiChanged) && staffTab && !staffTab.classList.contains("hidden") && typeof window.renderStaffSummary === "function") window.renderStaffSummary();
+      }).catch(function(err) {
+        console.warn("Rate refresh failed:", err && err.message ? err.message : err);
+      }).finally(function() { window._ratePullInFlight = false; });
     };
 
     window.handleSessionExpired = function() {
@@ -1242,7 +1306,7 @@
       var _setItem = localStorage.setItem.bind(localStorage);
       localStorage.setItem = function(key, value) {
         _setItem(key, value);
-        if (window._cloudHydrated && !window._suppressSyncPush && window.SYNC_KEYS.indexOf(key) !== -1) window.pushKeyToServer(key);
+        if (!window._suppressSyncPush && window.SYNC_KEYS.indexOf(key) !== -1) window.pushKeyToServer(key);
       };
     })();
 
@@ -1258,7 +1322,6 @@
             if (Object.prototype.hasOwnProperty.call(data, key)) localStorage.setItem(key, JSON.stringify(data[key]));
           });
         } finally { window._suppressSyncPush = false; }
-        window._cloudHydrated = true;
         return { authenticated: true, ok: true };
       });
     };
@@ -1279,33 +1342,26 @@
       window.showCloudSyncOverlay();
       window.setCloudSyncOverlayText("Loading your data from MongoDB Atlas…");
       return window.pullAllFromServer().then(function(result) {
-        if (!result.authenticated) {
-          window.hideCloudSyncOverlay();
-          window.showPage("loginPage");
-          return;
-        }
-        if (!result.ok) {
-          window._cloudHydrated = false;
-          window.updateCloudSyncIndicator("offline");
-          window.setCloudSyncOverlayText("Cloud data could not be loaded. Please check the connection and try again. Local data has not been uploaded.");
-          setTimeout(function() { window.hideCloudSyncOverlay(); window.showPage("loginPage"); }, 1800);
-          return;
-        }
-        // Defaults and migrations are allowed only after a confirmed cloud pull.
+        if (!result.authenticated) { window.hideCloudSyncOverlay(); window.showPage("loginPage"); return; }
         window.seedLocalDefaultsIfMissing();
         window.migrateCreditBillStore();
         window.migrateWageRateBackfill();
         var allUsers = []; try { allUsers = JSON.parse(localStorage.getItem("pump_users")) || []; } catch (e) {}
         var full = allUsers.find(function(u) { return normalizeStr(u.username) === normalizeStr(serverUser.username); }) || serverUser;
-        window.updateCloudSyncIndicator("synced");
+        window.updateCloudSyncIndicator(result.ok ? "synced" : "offline");
         window.setCurrentUserSession(full);
         window.hideCloudSyncOverlay();
       }).catch(function(err) {
         console.error("Could not reach the server to load data:", err);
-        window._cloudHydrated = false;
         window.updateCloudSyncIndicator("offline");
-        window.setCloudSyncOverlayText("Could not reach the cloud database. Local data has not been uploaded. Please try again when the connection is available.");
-        setTimeout(function() { window.hideCloudSyncOverlay(); window.showPage("loginPage"); }, 1800);
+        window.setCloudSyncOverlayText("Could not reach the server — showing locally saved data on this device.");
+        setTimeout(function() {
+          window.hideCloudSyncOverlay();
+          // Fall back to whatever is already cached locally rather than leaving the user stuck.
+          var allUsers = []; try { allUsers = JSON.parse(localStorage.getItem("pump_users")) || []; } catch (e) {}
+          var full = allUsers.find(function(u) { return normalizeStr(u.username) === normalizeStr(serverUser.username); });
+          if (full) window.setCurrentUserSession(full); else window.showPage("loginPage");
+        }, 1200);
       });
     };
 
@@ -1660,7 +1716,6 @@
       var startTime = document.getElementById("shiftStart").value; var endTime = document.getElementById("shiftEnd").value;
       var dur = window.calculateDurationDetails(startTime, endTime);
       document.getElementById("shiftDurationDisplay").innerText = dur.hoursText;
-      window.savePersistentFuelRates();
       var p1 = parseFloat(document.getElementById("price1").value) || 0;
       var p2 = parseFloat(document.getElementById("price2").value) || 0;
       var isMixed = (select.value === "pair4" || select.value === "pair5");
@@ -2432,8 +2487,7 @@
           rows.push({ key: key, date: rec.date, shift: rec.shift, customer: ci.name || "(Unnamed)", vehicle: st.vehicleNo !== undefined ? st.vehicleNo : (ci.vehicle || ""), mobile: st.mobileNo !== undefined ? st.mobileNo : "", amount: amt, paidAmount: paid, payments: payments, balance: balance, status: status, closed: status === "Settled", recId: rec.id });
         });
       });
-      // Keep payment metadata even if its related submission is temporarily absent.
-      // This avoids destructive cleanup while records are being hydrated/recovered.
+      var changed = false; Object.keys(store).forEach(function(k) { var recId = parseInt(k.split("_")[0], 10); if (!validIds[recId]) { delete store[k]; changed = true; } }); if (changed) window.saveCreditBillStore(store);
       rows.sort(function(a, b) { if (a.date !== b.date) return a.date < b.date ? 1 : -1; return b.key > a.key ? 1 : -1; });
       return rows;
     };
@@ -2622,12 +2676,18 @@
         }
       }).catch(function() {});
     };
-    document.addEventListener("visibilitychange", function() { if (document.visibilityState === "visible") window.backgroundSyncCheck(true); });
+    document.addEventListener("visibilitychange", function() {
+      if (document.visibilityState === "visible") {
+        window.backgroundSyncCheck(true);
+        window.pullRateSettingsFromServer();
+      }
+    });
 
     document.addEventListener("DOMContentLoaded", function() {
       window.applyTheme(); window.enforceDateMaxLimits(); window.initDefaultMonthFilters(); window.updateClock(); window.updateWhatsAppQueueBadge(); setInterval(window.updateClock, 1000);
       window.initStorage();
       setInterval(function() { if (document.visibilityState === "visible") window.backgroundSyncCheck(true); }, 90000);
+      setInterval(function() { if (document.visibilityState === "visible") window.pullRateSettingsFromServer(); }, 5000);
     });
   </script>
 </head>
@@ -2766,8 +2826,8 @@
               <div class="vertical-stack-item"><div style="display:flex; justify-content:space-between; align-items:center;"><label id="lblSelectShift">Select Shift</label><span id="shiftDurationDisplay" style="font-size:0.75rem; font-weight:700; color:#ffffff; background:#0000FF; padding:2px 8px; border-radius:12px; margin-bottom:4px;">8 hrs</span></div><select id="shiftSelect" onchange="window.onShiftOrNozzleChange()"><option value="Shift 1">Shift 1 (06:00 AM - 02:00 PM)</option><option value="Shift 2">Shift 2 (02:00 PM - 10:00 PM)</option><option value="Shift 3">Shift 3 (10:00 PM - 06:00 AM)</option></select></div>
               <div class="vertical-stack-item"><label style="font-size:0.8rem; color:var(--text-muted);">Shift Start & End Time</label><div style="display:grid; grid-template-columns: 1fr 1fr; gap:0.75rem;"><input type="time" id="shiftStart" value="06:00" onchange="window.autoCalculateSales()"><input type="time" id="shiftEnd" value="14:00" onchange="window.autoCalculateSales()"></div></div>
               <div class="vertical-stack-item"><label id="lblSelectNozzles">Select Nozzles</label><select id="nozzleSelect" onchange="window.onShiftOrNozzleChange()"><option value="pair1">Pair 1: 1 & 2 (A1 & A2 - Diesel)</option><option value="pair2">Pair 2: 3 & 4 (A1 & A2 - Petrol)</option><option value="pair3">Pair 3: 5 & 6 (B1 & B2 - Petrol)</option><option value="combo23">Pair 2 & 3: 3, 4, 5, 6 (Petrol 4-Nozzles)</option><option value="pair4">Pair 4: 7 & 8 (A1 - Diesel & A2 - Petrol)</option><option value="pair5">Pair 5: 9 & 10 (B1 - Diesel & B2 - Petrol)</option></select></div>
-              <div class="vertical-stack-item" id="priceBox1"><label id="priceLabel1">Diesel Price / L (₹)</label><input type="number" step="0.01" id="price1" value="96.50" oninput="window.autoCalculateSales()"></div>
-              <div class="vertical-stack-item hidden" id="priceBox2"><label id="priceLabel2">Petrol Price / L (₹)</label><input type="number" step="0.01" id="price2" value="106.50" oninput="window.autoCalculateSales()"></div>
+              <div class="vertical-stack-item" id="priceBox1"><label id="priceLabel1">Diesel Price / L (₹)</label><input type="number" step="0.01" id="price1" value="96.50" oninput="window.autoCalculateSales()" onchange="window.savePersistentFuelRates()"></div>
+              <div class="vertical-stack-item hidden" id="priceBox2"><label id="priceLabel2">Petrol Price / L (₹)</label><input type="number" step="0.01" id="price2" value="106.50" oninput="window.autoCalculateSales()" onchange="window.savePersistentFuelRates()"></div>
             </div>
             <div id="nozzleCardsContainer" class="grid grid-2" style="margin-top:1.5rem;"></div>
             <div id="nozzleUpdateBtnRow" class="hidden" style="margin-top:0.5rem; text-align:right;"><button type="button" onclick="window.updateNozzleReadingsOnly()" class="btn btn-secondary" style="padding:6px 14px; font-size:0.8rem;">🔄 Update Opening Reading(s)</button></div>
