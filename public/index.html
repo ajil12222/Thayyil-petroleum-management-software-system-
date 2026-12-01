@@ -825,31 +825,27 @@
       else if (state === "syncing") { el.innerText = "🔄"; el.title = "Syncing…"; }
     };
 
-    // Manual Sync: pushes every locally-held synced key then re-pulls the latest server
-    // state, for the "fallback verification" case where someone doesn't want to wait for
-    // the automatic background sync. Safe to call anytime; it's just the same pull/push
-    // machinery the app already runs automatically, triggered on demand.
+    // Manual Sync: pull cloud state first; never bulk-push every localStorage key.
     window.manualSync = function() {
-      if (!window.currentUser) return;
+      if (!window.currentUser || !window._cloudHydrated) return;
       window.updateCloudSyncIndicator("syncing");
-      // Flush any debounced pushes right now instead of waiting out their timer, then push
-      // anything else that hasn't been scheduled yet.
       Object.keys(window._pushDebounceTimers).forEach(function(key) {
         clearTimeout(window._pushDebounceTimers[key]);
         delete window._pushDebounceTimers[key];
-        window._doPushKeyToServer(key, 1);
+        if (window._pendingPushKeys[key]) window._doPushKeyToServer(key, 1);
       });
-      window.SYNC_KEYS.forEach(function(key) { if (localStorage.getItem(key) !== null && !window._pendingPushKeys[key]) window.pushKeyToServer(key); });
       window._waitForPendingPushes().then(function() {
         return window.pullAllFromServer();
       }).then(function(result) {
-        if (!result.authenticated) { window.updateCloudSyncIndicator("offline"); return; }
-        window.updateCloudSyncIndicator(result.ok ? "synced" : "offline");
-        if (result.ok) {
-          var activePanel = document.querySelector(".tab-panel:not(.hidden)");
-          if (activePanel && activePanel.id) window.switchTab(activePanel.id);
-        }
-      }).catch(function() { window.updateCloudSyncIndicator("offline"); });
+        if (!result.authenticated) { window.updateCloudSyncIndicator("offline"); window.handleSessionExpired(); return; }
+        if (!result.ok) { window.updateCloudSyncIndicator("offline"); return; }
+        window.updateCloudSyncIndicator("synced");
+        var activePanel = document.querySelector(".tab-panel:not(.hidden)");
+        if (activePanel && activePanel.id) window.switchTab(activePanel.id);
+      }).catch(function(err) {
+        console.error("Manual cloud sync failed:", err);
+        window.updateCloudSyncIndicator("offline");
+      });
     };
 
     // Offline resilience: if connectivity drops mid-session, reflect that immediately; once
@@ -1151,6 +1147,9 @@
     ============================================================ */
     window.SYNC_KEYS = ["pump_users", "pump_submissions", "pump_last_readings", "pump_fuel_rates", "pump_daybooks", "pump_credit_bills", "pump_whatsapp_config", "pump_whatsapp_queue", "pump_wage_rate"];
     window._suppressSyncPush = false;
+    // No shared key may be pushed until the first complete cloud pull succeeds.
+    // This prevents empty/stale local storage from overwriting MongoDB at login.
+    window._cloudHydrated = false;
     window._syncErrorShown = false;
     window._sessionExpiredHandled = false;
 
@@ -1243,7 +1242,7 @@
       var _setItem = localStorage.setItem.bind(localStorage);
       localStorage.setItem = function(key, value) {
         _setItem(key, value);
-        if (!window._suppressSyncPush && window.SYNC_KEYS.indexOf(key) !== -1) window.pushKeyToServer(key);
+        if (window._cloudHydrated && !window._suppressSyncPush && window.SYNC_KEYS.indexOf(key) !== -1) window.pushKeyToServer(key);
       };
     })();
 
@@ -1259,6 +1258,7 @@
             if (Object.prototype.hasOwnProperty.call(data, key)) localStorage.setItem(key, JSON.stringify(data[key]));
           });
         } finally { window._suppressSyncPush = false; }
+        window._cloudHydrated = true;
         return { authenticated: true, ok: true };
       });
     };
@@ -1279,26 +1279,33 @@
       window.showCloudSyncOverlay();
       window.setCloudSyncOverlayText("Loading your data from MongoDB Atlas…");
       return window.pullAllFromServer().then(function(result) {
-        if (!result.authenticated) { window.hideCloudSyncOverlay(); window.showPage("loginPage"); return; }
+        if (!result.authenticated) {
+          window.hideCloudSyncOverlay();
+          window.showPage("loginPage");
+          return;
+        }
+        if (!result.ok) {
+          window._cloudHydrated = false;
+          window.updateCloudSyncIndicator("offline");
+          window.setCloudSyncOverlayText("Cloud data could not be loaded. Please check the connection and try again. Local data has not been uploaded.");
+          setTimeout(function() { window.hideCloudSyncOverlay(); window.showPage("loginPage"); }, 1800);
+          return;
+        }
+        // Defaults and migrations are allowed only after a confirmed cloud pull.
         window.seedLocalDefaultsIfMissing();
         window.migrateCreditBillStore();
         window.migrateWageRateBackfill();
         var allUsers = []; try { allUsers = JSON.parse(localStorage.getItem("pump_users")) || []; } catch (e) {}
         var full = allUsers.find(function(u) { return normalizeStr(u.username) === normalizeStr(serverUser.username); }) || serverUser;
-        window.updateCloudSyncIndicator(result.ok ? "synced" : "offline");
+        window.updateCloudSyncIndicator("synced");
         window.setCurrentUserSession(full);
         window.hideCloudSyncOverlay();
       }).catch(function(err) {
         console.error("Could not reach the server to load data:", err);
+        window._cloudHydrated = false;
         window.updateCloudSyncIndicator("offline");
-        window.setCloudSyncOverlayText("Could not reach the server — showing locally saved data on this device.");
-        setTimeout(function() {
-          window.hideCloudSyncOverlay();
-          // Fall back to whatever is already cached locally rather than leaving the user stuck.
-          var allUsers = []; try { allUsers = JSON.parse(localStorage.getItem("pump_users")) || []; } catch (e) {}
-          var full = allUsers.find(function(u) { return normalizeStr(u.username) === normalizeStr(serverUser.username); });
-          if (full) window.setCurrentUserSession(full); else window.showPage("loginPage");
-        }, 1200);
+        window.setCloudSyncOverlayText("Could not reach the cloud database. Local data has not been uploaded. Please try again when the connection is available.");
+        setTimeout(function() { window.hideCloudSyncOverlay(); window.showPage("loginPage"); }, 1800);
       });
     };
 
@@ -2425,7 +2432,8 @@
           rows.push({ key: key, date: rec.date, shift: rec.shift, customer: ci.name || "(Unnamed)", vehicle: st.vehicleNo !== undefined ? st.vehicleNo : (ci.vehicle || ""), mobile: st.mobileNo !== undefined ? st.mobileNo : "", amount: amt, paidAmount: paid, payments: payments, balance: balance, status: status, closed: status === "Settled", recId: rec.id });
         });
       });
-      var changed = false; Object.keys(store).forEach(function(k) { var recId = parseInt(k.split("_")[0], 10); if (!validIds[recId]) { delete store[k]; changed = true; } }); if (changed) window.saveCreditBillStore(store);
+      // Keep payment metadata even if its related submission is temporarily absent.
+      // This avoids destructive cleanup while records are being hydrated/recovered.
       rows.sort(function(a, b) { if (a.date !== b.date) return a.date < b.date ? 1 : -1; return b.key > a.key ? 1 : -1; });
       return rows;
     };
