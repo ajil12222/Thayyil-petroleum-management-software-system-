@@ -11,6 +11,7 @@ const crypto = require("crypto");
 
 const app = express();
 app.set("trust proxy", 1); // Render sits behind a proxy; needed for correct secure-cookie behaviour
+app.disable("etag"); // this is a private, authenticated API -- ETag/304 caching only causes stale reads here
 app.use(compression()); // gzip JSON responses -- cuts bandwidth on the free tier, transparent to clients
 app.use(cors({ origin: true, credentials: true }));
 app.use(cookieParser());
@@ -48,7 +49,8 @@ const SYNC_KEYS = [
   "pump_daybooks",
   "pump_credit_bills",
   "pump_whatsapp_config",
-  "pump_whatsapp_queue"
+  "pump_whatsapp_queue",
+  "pump_wage_rate"
 ];
 
 // Defense in depth: the UI already hides fuel rates, day book, credit
@@ -185,6 +187,9 @@ app.post("/api/register", authLimiter, async (req, res) => {
 
 // ---------------- Sync routes (must be logged in) ----------------
 app.get("/api/sync", authMiddleware, async (req, res) => {
+  res.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+  res.set("Pragma", "no-cache");
+  res.set("Expires", "0");
   try {
     const docs = await AppStore.find({ key: { $in: SYNC_KEYS } });
     const data = {};
@@ -200,8 +205,17 @@ app.get("/api/sync", authMiddleware, async (req, res) => {
 app.post("/api/sync", authMiddleware, async (req, res) => {
   try {
     const { key, value } = req.body || {};
+    if (typeof key !== "string" || !key) {
+      return res.status(400).json({ success: false, message: "Request body must include a 'key' string field." });
+    }
     if (!SYNC_KEYS.includes(key)) {
-      return res.status(400).json({ success: false, message: "Invalid key" });
+      return res.status(400).json({
+        success: false,
+        message: "Invalid key '" + key + "'. Must be one of: " + SYNC_KEYS.join(", "),
+      });
+    }
+    if (value === undefined) {
+      return res.status(400).json({ success: false, message: "Request body must include a 'value' field (it can be any JSON type, but not missing)." });
     }
     if (req.user.role === "Operator" && !OPERATOR_WRITE_KEYS.has(key)) {
       return res.status(403).json({ success: false, message: "Your role is not permitted to update this data." });
@@ -209,10 +223,13 @@ app.post("/api/sync", authMiddleware, async (req, res) => {
     await AppStore.findOneAndUpdate(
       { key },
       { value, updatedAt: new Date() },
-      { upsert: true, new: true }
+      { upsert: true, new: true, runValidators: true }
     );
     res.json({ success: true });
   } catch (err) {
+    if (err.name === "ValidationError" || err.name === "CastError") {
+      return res.status(400).json({ success: false, message: "Validation error: " + err.message });
+    }
     res.status(500).json({ success: false, error: err.message });
   }
 });
