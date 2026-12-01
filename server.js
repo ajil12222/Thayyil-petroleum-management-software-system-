@@ -171,10 +171,6 @@ app.post("/api/register", authLimiter, async (req, res) => {
     if (!username || !pass || !role) {
       return res.status(400).json({ success: false, message: "Missing fields" });
     }
-    const allowedRoles = ["Operator", "Accountant", "Manager", "Admin"];
-    if (!allowedRoles.includes(String(role))) {
-      return res.status(400).json({ success: false, message: "Invalid role" });
-    }
     const doc = await AppStore.findOne({ key: "pump_users" });
     const users = doc && Array.isArray(doc.value) ? doc.value : [];
     const clean = normalizeStr(username);
@@ -184,6 +180,23 @@ app.post("/api/register", authLimiter, async (req, res) => {
     users.push({ username, pass, role, mobile: mobile || "", gender: gender || "", active: true, approved: false });
     await AppStore.findOneAndUpdate({ key: "pump_users" }, { value: users, updatedAt: new Date() }, { upsert: true });
     res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// ---------------- Shared rate settings (must be logged in) ----------------
+// The frontend polls this small endpoint so all phones see Diesel, Petrol and Wage
+// rate changes quickly without downloading the full business database each time.
+app.get("/api/rates", authMiddleware, async (req, res) => {
+  res.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+  res.set("Pragma", "no-cache");
+  res.set("Expires", "0");
+  try {
+    const docs = await AppStore.find({ key: { $in: ["pump_fuel_rates", "pump_wage_rate"] } });
+    const data = {};
+    docs.forEach((doc) => { data[doc.key] = doc.value; });
+    res.json({ success: true, data });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }
@@ -220,6 +233,9 @@ app.post("/api/sync", authMiddleware, async (req, res) => {
     }
     if (value === undefined) {
       return res.status(400).json({ success: false, message: "Request body must include a 'value' field (it can be any JSON type, but not missing)." });
+    }
+    if ((key === "pump_fuel_rates" || key === "pump_wage_rate") && !["Admin", "Manager", "Accountant"].includes(req.user.role)) {
+      return res.status(403).json({ success: false, message: "Only Admin, Manager or Accountant can change fuel and wage rates." });
     }
     if (req.user.role === "Operator" && !OPERATOR_WRITE_KEYS.has(key)) {
       return res.status(403).json({ success: false, message: "Your role is not permitted to update this data." });
