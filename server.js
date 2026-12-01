@@ -171,6 +171,10 @@ app.post("/api/register", authLimiter, async (req, res) => {
     if (!username || !pass || !role) {
       return res.status(400).json({ success: false, message: "Missing fields" });
     }
+    const allowedRoles = ["Operator", "Accountant", "Manager", "Admin"];
+    if (!allowedRoles.includes(String(role))) {
+      return res.status(400).json({ success: false, message: "Invalid role" });
+    }
     const doc = await AppStore.findOne({ key: "pump_users" });
     const users = doc && Array.isArray(doc.value) ? doc.value : [];
     const clean = normalizeStr(username);
