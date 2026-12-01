@@ -2566,23 +2566,102 @@
     };
 
     window.printCompanyCreditReport = function() {
-      var rows = window._companyReportRows || []; var name = window._companyReportName || "";
+      var rows = window._companyReportRows || [];
+      var name = window._companyReportName || "";
       if (!name || !rows.length) { alert("Filter the Credit Bill Register to a single company first."); return; }
-      var totAmt = 0, totPaid = 0, totBal = 0; var mobile = "";
-      rows.forEach(function(r) { totAmt += r.amount; totPaid += r.paidAmount; totBal += r.balance; if (r.mobile && !mobile) mobile = r.mobile; });
-      var sorted = rows.slice().sort(function(a, b) { return (a.date || "").localeCompare(b.date || ""); });
-      var html = '<div style="background:#fff; padding:1rem;">';
-      html += '<div style="text-align:center; border-bottom:2px solid #000; padding-bottom:0.6rem; margin-bottom:0.85rem;"><h2 style="font-size:1.05rem; font-weight:800; margin:0; color:#000;">THAYYIL PETROLEUM MANAGEMENT SOFTWARE SYSTEM</h2><p style="font-size:0.85rem; margin:4px 0 0; color:#000;">Consolidated Credit Bill Report</p></div>';
-      html += '<div style="margin-bottom:0.75rem; font-size:0.9rem; color:#000;"><strong>Company / Customer:</strong> ' + name + (mobile ? ' &nbsp;•&nbsp; <strong>Mobile:</strong> +91 ' + mobile : '') + ' &nbsp;•&nbsp; <strong>Printed:</strong> ' + window.formatDateToDMY(window.getOperationalDateStr()) + '</div>';
-      html += '<table style="width:100%; border-collapse:collapse; font-size:0.82rem;"><thead><tr style="background:#111; color:#fff;"><th style="padding:5px; border:1px solid #000;">Bill Date</th><th style="padding:5px; border:1px solid #000;">Shift</th><th style="padding:5px; border:1px solid #000; text-align:right;">Bill Amount (₹)</th><th style="padding:5px; border:1px solid #000;">Payments (Date — Amount)</th><th style="padding:5px; border:1px solid #000; text-align:right;">Paid (₹)</th><th style="padding:5px; border:1px solid #000; text-align:right;">Balance (₹)</th></tr></thead><tbody>';
-      sorted.forEach(function(r) {
-        var payStr = (r.payments && r.payments.length) ? r.payments.slice().sort(function(a, b) { return (a.date || "").localeCompare(b.date || ""); }).map(function(p) { return window.formatDateToDMY(p.date || "-") + " — ₹ " + window.fmtCurr(p.amount); }).join("<br>") : "-";
-        html += '<tr><td style="padding:5px; border:1px solid #000;">' + window.formatDateToDMY(r.date) + '</td><td style="padding:5px; border:1px solid #000;">' + (r.shift || "-") + '</td><td style="padding:5px; border:1px solid #000; text-align:right;">₹ ' + window.fmtCurr(r.amount) + '</td><td style="padding:5px; border:1px solid #000; font-size:0.78rem;">' + payStr + '</td><td style="padding:5px; border:1px solid #000; text-align:right; color:#166534; font-weight:700;">₹ ' + window.fmtCurr(r.paidAmount) + '</td><td style="padding:5px; border:1px solid #000; text-align:right; font-weight:700; color:' + (r.balance > 0 ? '#991b1b' : '#166534') + ';">₹ ' + window.fmtCurr(r.balance) + '</td></tr>';
+
+      var esc = function(value) {
+        return String(value === undefined || value === null ? "" : value).replace(/[&<>\"']/g, function(ch) {
+          return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" })[ch];
+        });
+      };
+      var fmt = function(value) { return "₹ " + window.fmtCurr(window.roundCurr(value || 0)); };
+      var fmtRate = function(value) { var n = parseFloat(value); return isFinite(n) ? "₹ " + n.toFixed(2) : "-"; };
+      var submissions = [];
+      try { submissions = JSON.parse(localStorage.getItem("pump_submissions")) || []; } catch (e) { submissions = []; }
+      var submissionById = {};
+      submissions.forEach(function(rec) { submissionById[String(rec.id)] = rec; });
+
+      var totalAmount = 0, totalPaid = 0, totalBalance = 0;
+      var mobileNumbers = [];
+      rows.forEach(function(row) {
+        totalAmount += window.roundCurr(row.amount);
+        totalPaid += window.roundCurr(row.paidAmount);
+        totalBalance += window.roundCurr(row.balance);
+        if (row.mobile && mobileNumbers.indexOf(row.mobile) === -1) mobileNumbers.push(row.mobile);
       });
-      html += '</tbody><tfoot><tr style="font-weight:800;"><td colspan="2" style="padding:5px; border:1px solid #000; text-align:right;">TOTALS (' + rows.length + ' bill' + (rows.length === 1 ? '' : 's') + '):</td><td style="padding:5px; border:1px solid #000; text-align:right;">₹ ' + window.fmtCurr(totAmt) + '</td><td style="padding:5px; border:1px solid #000;"></td><td style="padding:5px; border:1px solid #000; text-align:right;">₹ ' + window.fmtCurr(totPaid) + '</td><td style="padding:5px; border:1px solid #000; text-align:right; color:' + (totBal > 0 ? '#991b1b' : '#166534') + ';">₹ ' + window.fmtCurr(totBal) + '</td></tr></tfoot></table>';
-      html += '<div style="margin-top:1rem; padding:0.6rem; border:2px solid #000; text-align:center; font-weight:800; font-size:0.95rem;">FINAL REMAINING BALANCE: ₹ ' + window.fmtCurr(totBal) + '</div>';
-      html += '</div>';
-      var area = document.getElementById("companyCreditReportArea"); area.innerHTML = html;
+
+      /* Group credit entries by their original shift record so shift-level fuel
+         litres/rates are shown once and are not incorrectly presented as
+         vehicle-specific quantities. */
+      var groups = {};
+      rows.forEach(function(row) {
+        var groupKey = String(row.recId);
+        if (!groups[groupKey]) groups[groupKey] = { rec: submissionById[groupKey] || {}, rows: [] };
+        groups[groupKey].rows.push(row);
+      });
+      var orderedGroups = Object.keys(groups).map(function(key) { return groups[key]; });
+      orderedGroups.sort(function(a, b) {
+        var ad = (a.rec.date || a.rows[0].date || "");
+        var bd = (b.rec.date || b.rows[0].date || "");
+        if (ad !== bd) return ad.localeCompare(bd);
+        return String(a.rec.shift || "").localeCompare(String(b.rec.shift || ""));
+      });
+
+      var html = '<div class="company-credit-print" style="background:#fff;color:#111827;padding:12px;font-family:Arial,sans-serif;">';
+      html += '<style>' +
+        '.company-credit-print{font-size:12px;line-height:1.35}.ccp-head{text-align:center;border-bottom:2px solid #173d70;padding-bottom:10px;margin-bottom:12px}.ccp-head h2{font-size:17px;margin:0 0 4px;color:#173d70}.ccp-sub{font-size:12px;color:#475569}.ccp-meta{display:flex;flex-wrap:wrap;gap:8px 18px;padding:10px;background:#f1f5f9;border:1px solid #cbd5e1;border-radius:8px;margin-bottom:12px}.ccp-totals{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}.ccp-total{padding:10px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc}.ccp-total small{display:block;font-size:10px;font-weight:700;color:#475569}.ccp-total strong{display:block;font-size:16px;margin-top:4px}.ccp-group{border:1px solid #cbd5e1;border-radius:8px;margin:12px 0;overflow:hidden;break-inside:avoid;page-break-inside:avoid}.ccp-group-title{background:#eaf2ff;padding:8px 10px;font-weight:700;color:#173d70}.ccp-fuel{padding:8px 10px;background:#f8fafc;border-bottom:1px solid #e2e8f0}.ccp-vehicle{padding:9px 10px;border-top:1px solid #e2e8f0}.ccp-vehicle:first-of-type{border-top:0}.ccp-vtitle{font-size:13px;font-weight:800;color:#173d70;margin-bottom:6px}.ccp-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 14px}.ccp-field span{display:block;color:#64748b;font-size:10px}.ccp-field b{display:block;font-size:12px;overflow-wrap:anywhere}.ccp-payment{margin-top:7px;padding-top:6px;border-top:1px dashed #cbd5e1}.ccp-payment-title{font-weight:700;font-size:10px;margin-bottom:3px}.ccp-payment-row{display:flex;justify-content:space-between;gap:10px;padding:2px 0}.ccp-grand{margin-top:14px;padding:12px;background:#173d70;color:#fff;border-radius:8px;break-inside:avoid;page-break-inside:avoid}.ccp-grand-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}.ccp-grand small{display:block;color:#dbeafe;font-size:10px}.ccp-grand b{display:block;font-size:15px;margin-top:3px}.ccp-note{font-size:10px;color:#64748b;margin-top:8px}@media print{@page{size:A4 portrait;margin:10mm}.company-credit-print{padding:0!important}.ccp-group,.ccp-total,.ccp-grand{break-inside:avoid;page-break-inside:avoid}.ccp-group-title{-webkit-print-color-adjust:exact;print-color-adjust:exact}.ccp-grand{-webkit-print-color-adjust:exact;print-color-adjust:exact}}' +
+      '</style>';
+      html += '<div class="ccp-head"><h2>THAYYIL PETROLEUM MANAGEMENT SOFTWARE SYSTEM</h2><div class="ccp-sub">Company Credit Statement</div></div>';
+      html += '<div class="ccp-meta"><div><b>Company / Customer:</b> ' + esc(name) + '</div>';
+      if (mobileNumbers.length) html += '<div><b>Mobile:</b> ' + esc(mobileNumbers.map(function(m) { return '+91 ' + m; }).join(', ')) + '</div>';
+      html += '<div><b>Printed:</b> ' + esc(window.formatDateToDMY(window.getOperationalDateStr())) + '</div><div><b>Total Bills:</b> ' + rows.length + '</div></div>';
+      html += '<div class="ccp-totals"><div class="ccp-total"><small>TOTAL CREDIT</small><strong>' + fmt(totalAmount) + '</strong></div><div class="ccp-total"><small>TOTAL PAID</small><strong style="color:#15803d">' + fmt(totalPaid) + '</strong></div><div class="ccp-total"><small>PENDING BALANCE</small><strong style="color:#b91c1c">' + fmt(totalBalance) + '</strong></div></div>';
+
+      orderedGroups.forEach(function(group) {
+        var rec = group.rec || {};
+        var first = group.rows[0];
+        var dieselLitres = rec.dieselVol;
+        var petrolLitres = rec.petrolVol;
+        var hasFuel = dieselLitres !== undefined || petrolLitres !== undefined || rec.dieselRate !== undefined || rec.petrolRate !== undefined;
+        html += '<section class="ccp-group"><div class="ccp-group-title">Shift Record — ' + esc(window.formatDateToDMY(rec.date || first.date)) + ' &nbsp; | &nbsp; ' + esc(rec.shift || first.shift || '-') + '</div>';
+        if (hasFuel) {
+          html += '<div class="ccp-fuel"><b>Fuel details recorded for this shift:</b><div class="ccp-grid" style="margin-top:5px">' +
+            '<div class="ccp-field"><span>Diesel Quantity</span><b>' + esc(dieselLitres !== undefined ? dieselLitres : '-') + ' L</b></div>' +
+            '<div class="ccp-field"><span>Diesel Fuel Rate</span><b>' + (rec.dieselRate !== undefined ? fmtRate(rec.dieselRate) + '/L' : '-') + '</b></div>' +
+            '<div class="ccp-field"><span>Petrol Quantity</span><b>' + esc(petrolLitres !== undefined ? petrolLitres : '-') + ' L</b></div>' +
+            '<div class="ccp-field"><span>Petrol Fuel Rate</span><b>' + (rec.petrolRate !== undefined ? fmtRate(rec.petrolRate) + '/L' : '-') + '</b></div>' +
+            '</div><div class="ccp-note">Fuel quantity and rates above are shift-level totals from the submitted shift record; they are not allocated to an individual vehicle.</div></div>';
+        } else {
+          html += '<div class="ccp-fuel"><span>Fuel quantity/rate details are not available in this shift record.</span></div>';
+        }
+        group.rows.sort(function(a, b) { return String(a.vehicle || '').localeCompare(String(b.vehicle || '')); });
+        group.rows.forEach(function(row) {
+          var payments = (row.payments || []).slice().sort(function(a, b) { return String(a.date || '').localeCompare(String(b.date || '')); });
+          html += '<div class="ccp-vehicle"><div class="ccp-vtitle">Vehicle Number: ' + esc(row.vehicle || 'Not entered') + '</div>';
+          html += '<div class="ccp-grid">' +
+            '<div class="ccp-field"><span>Bill Date</span><b>' + esc(window.formatDateToDMY(row.date || '-')) + '</b></div>' +
+            '<div class="ccp-field"><span>Shift</span><b>' + esc(row.shift || '-') + '</b></div>' +
+            '<div class="ccp-field"><span>Mobile Number</span><b>' + (row.mobile ? '+91 ' + esc(row.mobile) : '-') + '</b></div>' +
+            '<div class="ccp-field"><span>Bill Amount</span><b>' + fmt(row.amount) + '</b></div>' +
+            '<div class="ccp-field"><span>Paid Amount</span><b style="color:#15803d">' + fmt(row.paidAmount) + '</b></div>' +
+            '<div class="ccp-field"><span>Balance</span><b style="color:' + (row.balance > 0 ? '#b91c1c' : '#15803d') + '">' + fmt(row.balance) + '</b></div>' +
+            '</div>';
+          html += '<div class="ccp-payment"><div class="ccp-payment-title">PAYMENT HISTORY</div>';
+          if (payments.length) payments.forEach(function(payment) {
+            html += '<div class="ccp-payment-row"><span>' + esc(window.formatDateToDMY(payment.date || '-')) + (payment.enteredBy ? ' · ' + esc(payment.enteredBy) : '') + '</span><b>' + fmt(payment.amount) + '</b></div>';
+          });
+          else html += '<div class="ccp-payment-row"><span>No payments recorded</span><b>-</b></div>';
+          html += '</div></div>';
+        });
+        html += '</section>';
+      });
+      html += '<div class="ccp-grand"><b>COMPANY TOTAL SUMMARY</b><div class="ccp-grand-grid"><div><small>GRAND TOTAL</small><b>' + fmt(totalAmount) + '</b></div><div><small>TOTAL PAID</small><b>' + fmt(totalPaid) + '</b></div><div><small>OUTSTANDING BALANCE</small><b>' + fmt(totalBalance) + '</b></div></div></div>';
+      html += '<div class="ccp-note">Report generated from existing Credit Bill and Shift Submission records. No account or payment data has been changed.</div></div>';
+
+      var area = document.getElementById("companyCreditReportArea");
+      if (!area) { alert("Company credit report area was not found."); return; }
+      area.innerHTML = html;
       window.printElement(area, { landscape: false });
     };
 
