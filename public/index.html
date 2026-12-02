@@ -493,6 +493,12 @@
 
     /* Print-only titles hidden on screen */
     .print-only-title { display: none; }
+    .tp-print-brand-header, .tp-print-approval-footer { display: none; }
+    @media print {
+      .tp-print-brand-header, .tp-print-approval-footer { display: grid !important; }
+      .tp-print-brand-header { display: flex !important; }
+      .tp-print-approval-footer { page-break-inside: avoid !important; break-inside: avoid !important; }
+    }
 
     /* ==================================================================
        PRINT SYSTEM — full page width, aligned tables, no shrinking
@@ -2011,6 +2017,15 @@
       var printSub = clone.querySelector("#dayBookPrintSubheader");
       if(printSub) printSub.style.display = "flex";
 
+      /* Consistent Thayyil Petroleum branding and handwritten approval area.
+         These are added only to the isolated print clone; live app content and
+         stored business data are never modified. */
+      var brandHeader = document.createElement("div");
+      brandHeader.className = "tp-print-brand-header";
+      brandHeader.style.cssText = "display:flex;align-items:center;justify-content:center;gap:12px;text-align:left;border-bottom:2px solid #1e3a8a;padding:0 0 9px;margin:0 0 12px;color:#111;font-family:Arial,Helvetica,sans-serif;";
+      brandHeader.innerHTML = '<svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" style="width:54px;height:54px;flex:0 0 54px;border-radius:12px;"><rect width="120" height="120" rx="26" fill="#1e3a8a"/><path d="M 28 46 C 35 16, 78 14, 94 34 C 72 28, 46 32, 28 46 Z" fill="#e11d48"/><path d="M 26 82 C 44 98, 82 96, 94 74 C 74 86, 46 86, 26 82 Z" fill="#ffffff"/><text x="60" y="64" font-family="Arial,sans-serif" font-size="23" font-weight="900" fill="#ffffff" text-anchor="middle">Thayy<tspan fill="#e11d48">i</tspan>l</text><path d="M 76.5 41 C 76.5 41, 80 45.5, 80 47.5 A 3.5 3.5 0 1 1 73 47.5 C 73 45.5, 76.5 41, 76.5 41 Z" fill="#e11d48"/><text x="60" y="77" font-family="Arial,sans-serif" font-size="9.5" font-weight="800" fill="#93c5fd" text-anchor="middle" letter-spacing="2.5">PETROLEUM</text></svg><div style="text-align:left;"><div style="font-size:18px;font-weight:800;letter-spacing:.4px;color:#1e3a8a;">THAYYIL PETROLEUM</div><div style="font-size:10px;font-weight:700;letter-spacing:1px;color:#475569;">MANAGEMENT SOFTWARE SYSTEM</div></div>';
+      clone.insertBefore(brandHeader, clone.firstChild);
+
       clone.querySelectorAll("input, select, textarea").forEach(function(inp) {
         if (inp.tagName === "INPUT" && (inp.type === "checkbox" || inp.type === "radio")) return;
         var span = document.createElement("span");
@@ -2021,6 +2036,12 @@
         }
         inp.parentNode.replaceChild(span, inp);
       });
+      var approvalFooter = document.createElement("div");
+      approvalFooter.className = "tp-print-approval-footer";
+      approvalFooter.style.cssText = "display:grid;grid-template-columns:1fr 1fr 110px;gap:16px;align-items:end;margin:28px 0 4px;padding-top:12px;border-top:1px solid #94a3b8;color:#111;font-family:Arial,Helvetica,sans-serif;page-break-inside:avoid;break-inside:avoid;";
+      approvalFooter.innerHTML = '<div style="min-width:0;"><div style="font-size:11px;font-weight:700;margin-bottom:34px;">OWNER SIGNATURE</div><div style="border-top:1px solid #111;width:100%;"></div></div><div style="min-width:0;"><div style="font-size:11px;font-weight:700;margin-bottom:34px;">MANAGER SIGNATURE</div><div style="border-top:1px solid #111;width:100%;"></div></div><div style="height:78px;border:1px solid #64748b;border-radius:4px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:10px;font-weight:700;color:#475569;padding:4px;box-sizing:border-box;">OFFICIAL<br>SEAL / STAMP</div>';
+      clone.appendChild(approvalFooter);
+
       container.appendChild(clone);
       document.body.classList.add("print-mode");
       var pageStyle = null;
