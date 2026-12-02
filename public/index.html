@@ -818,6 +818,10 @@
       #printContainer .tp-print-brand-header { page-break-after: avoid !important; break-after: avoid !important; }
       #printContainer p { orphans: 3; widows: 3; }
       #printContainer img, #printContainer svg { max-width: 100% !important; }
+      /* Large company groups may continue naturally onto the next sheet;
+         clipping/keeping the entire group together causes blank or oversized pages. */
+      #printContainer .ccp-group { overflow: visible !important; break-inside: auto !important; page-break-inside: auto !important; }
+      #printContainer .ccp-vehicle { break-inside: avoid !important; page-break-inside: avoid !important; }
       .tp-print-approval-footer { grid-template-columns:minmax(0,1fr) minmax(0,1fr) 28mm !important; gap:5mm !important; margin-top:12mm !important; }
     }
 
@@ -2016,24 +2020,42 @@
       window.onShiftOrNozzleChange();
     };
 
-    /* Print system — clones target into isolated print container */
+    /* Cross-browser print system. Keep the cloned report in the DOM until the
+       native/browser print flow has actually finished: Android WebView may
+       return from window.print() before it has captured the page. */
+    window._finishPrintJob = function() {
+      if (window._printCleanupTimer) { clearTimeout(window._printCleanupTimer); window._printCleanupTimer = null; }
+      if (window._activePrintAfterHandler) {
+        window.removeEventListener("afterprint", window._activePrintAfterHandler);
+        window._activePrintAfterHandler = null;
+      }
+      var container = document.getElementById("printContainer");
+      if (container) container.innerHTML = "";
+      document.body.classList.remove("print-mode");
+      var pageStyle = document.getElementById("dynamicPrintPage");
+      if (pageStyle && pageStyle.parentNode) pageStyle.parentNode.removeChild(pageStyle);
+    };
+
     window.printElement = function(el, options) {
-      options = options || {}; if (!el) { alert("Nothing to print."); return; }
-      var container = document.getElementById("printContainer"); if (!container) { console.warn("printContainer missing"); return; }
-      container.innerHTML = "";
+      options = options || {};
+      if (!el) { alert("Nothing to print."); return; }
+      var container = document.getElementById("printContainer");
+      if (!container) { console.warn("printContainer missing"); return; }
+
+      /* A second print request safely replaces any abandoned previous clone. */
+      window._finishPrintJob();
       var clone = el.cloneNode(true);
-      clone.classList.remove("hidden"); clone.style.display = "";
+      clone.classList.remove("hidden");
+      clone.style.display = "";
       clone.querySelectorAll(".no-print").forEach(function(n) { if (n.parentNode) n.parentNode.removeChild(n); });
       clone.querySelectorAll(".hidden").forEach(function(n) { if (n.parentNode) n.parentNode.removeChild(n); });
 
       var printTitle = clone.querySelector("#dayBookPrintTitle");
-      if(printTitle) printTitle.style.display = "block";
+      if (printTitle) printTitle.style.display = "block";
       var printSub = clone.querySelector("#dayBookPrintSubheader");
-      if(printSub) printSub.style.display = "flex";
+      if (printSub) printSub.style.display = "flex";
 
-      /* Consistent Thayyil Petroleum branding and handwritten approval area.
-         These are added only to the isolated print clone; live app content and
-         stored business data are never modified. */
+      /* Branding and approval block are part of the print clone only. */
       var brandHeader = document.createElement("div");
       brandHeader.className = "tp-print-brand-header";
       brandHeader.style.cssText = "display:flex;align-items:center;justify-content:center;gap:12px;text-align:left;border-bottom:2px solid #1e3a8a;padding:0 0 9px;margin:0 0 12px;color:#111;font-family:Arial,Helvetica,sans-serif;";
@@ -2044,27 +2066,35 @@
         if (inp.tagName === "INPUT" && (inp.type === "hidden" || inp.type === "checkbox" || inp.type === "radio")) return;
         var span = document.createElement("span");
         span.textContent = inp.value || "";
-        span.style.cssText = "display:inline-block; font-weight:inherit; color:inherit; padding:0; border:none; text-align: right; width: 100%; font-size: 12px;";
-        if(inp.classList.contains("db-rcpt-name") || inp.classList.contains("db-pay-name") || inp.classList.contains("db-bank-label") || inp.classList.contains("db-cdm-label")) {
-            span.style.textAlign = "left";
-        }
+        span.style.cssText = "display:inline-block;font-weight:inherit;color:inherit;padding:0;border:none;text-align:right;width:100%;font-size:12px;";
+        if (inp.classList.contains("db-rcpt-name") || inp.classList.contains("db-pay-name") || inp.classList.contains("db-bank-label") || inp.classList.contains("db-cdm-label")) span.style.textAlign = "left";
         inp.parentNode.replaceChild(span, inp);
       });
+
       var approvalFooter = document.createElement("div");
       approvalFooter.className = "tp-print-approval-footer";
-      approvalFooter.style.cssText = "display:grid;grid-template-columns:1fr 1fr 110px;gap:16px;align-items:end;margin:28px 0 4px;padding-top:12px;border-top:1px solid #94a3b8;color:#111;font-family:Arial,Helvetica,sans-serif;page-break-inside:avoid;break-inside:avoid;";
-      approvalFooter.innerHTML = '<div style="min-width:0;"><div style="font-size:11px;font-weight:700;margin-bottom:34px;">OWNER OF THE PUMP</div><div style="border-top:1px solid #111;width:100%;"></div></div><div style="min-width:0;"><div style="font-size:11px;font-weight:700;margin-bottom:34px;">MANAGER</div><div style="border-top:1px solid #111;width:100%;"></div></div><div style="height:78px;border:1px solid #64748b;border-radius:4px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:10px;font-weight:700;color:#475569;padding:4px;box-sizing:border-box;">COMPANY<br>SEAL / STAMP</div>';
+      approvalFooter.style.cssText = "display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 28mm;gap:5mm;align-items:end;margin:12mm 0 4px;padding-top:5mm;border-top:1px solid #94a3b8;color:#111;font-family:Arial,Helvetica,sans-serif;page-break-inside:avoid;break-inside:avoid;";
+      approvalFooter.innerHTML = '<div style="min-width:0;"><div style="font-size:11px;font-weight:700;margin-bottom:34px;">OWNER OF THE PUMP</div><div style="border-top:1px solid #111;width:100%;"></div></div><div style="min-width:0;"><div style="font-size:11px;font-weight:700;margin-bottom:34px;">MANAGER</div><div style="border-top:1px solid #111;width:100%;"></div></div><div style="height:24mm;border:1px solid #64748b;border-radius:4px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:10px;font-weight:700;color:#475569;padding:4px;box-sizing:border-box;">COMPANY<br>SEAL / STAMP</div>';
       clone.appendChild(approvalFooter);
-
       container.appendChild(clone);
+
+      /* This final @page rule is appended after report-specific styles so a
+         report cannot accidentally override the selected A4 orientation. */
+      var pageStyle = document.createElement("style");
+      pageStyle.id = "dynamicPrintPage";
+      pageStyle.textContent = "@media print { @page { size: A4 " + (options.landscape ? "landscape" : "portrait") + "; margin: 8mm; } #printContainer, #printContainer * { box-sizing: border-box; } #printContainer { width:100% !important; max-width:100% !important; min-width:0 !important; } #printContainer .ccp-group { overflow:visible !important; break-inside:auto !important; page-break-inside:auto !important; } #printContainer .ccp-vehicle, #printContainer .ccp-total, #printContainer .ccp-grand { break-inside:avoid !important; page-break-inside:avoid !important; } }";
+      document.body.appendChild(pageStyle);
       document.body.classList.add("print-mode");
-      var pageStyle = null;
-      if (options.landscape) {
-        pageStyle = document.createElement("style"); pageStyle.id = "dynamicLandscapePage";
-        pageStyle.textContent = "@media print { @page { size: A4 landscape; margin: 5mm; } }";
-        document.head.appendChild(pageStyle);
-      }
-      setTimeout(function() { try { window.print(); } finally { setTimeout(function() { document.body.classList.remove("print-mode"); if (pageStyle && pageStyle.parentNode) pageStyle.parentNode.removeChild(pageStyle); container.innerHTML = ""; }, 200); } }, 50);
+
+      window._activePrintAfterHandler = function() { window._finishPrintJob(); };
+      window.addEventListener("afterprint", window._activePrintAfterHandler);
+      /* Fallback only for WebViews that do not emit afterprint. Never clear the
+         print DOM after a few hundred milliseconds while native capture runs. */
+      window._printCleanupTimer = setTimeout(function() { window._finishPrintJob(); }, 120000);
+      setTimeout(function() {
+        try { window.print(); }
+        catch (err) { console.error("Print failed:", err); window._finishPrintJob(); }
+      }, 100);
     };
 
     window.printCurrentSection = function(sectionId, landscape) { var target = document.getElementById(sectionId); window.printElement(target, { landscape: !!landscape }); };
