@@ -6,7 +6,7 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
-  <meta name="app-build-version" content="2026.12.01-credit-fuel-update-1">
+  <meta name="app-build-version" content="2026.12.02-print-credit-layout-1">
   <title>Thayyil Petroleum Management Software System</title>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <style>
@@ -199,29 +199,28 @@
     .row-archived .no-strike { text-decoration: none !important; }
     .dynamic-row { display: flex; gap: 0.5rem; margin-bottom: 0.5rem; align-items: center; }
     .dynamic-row input { flex: 1; }
-    /* Credit entry: customer/company, account number, vehicle, amount, then nozzle. */
-    #creditList .credit-entry-row { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(0,.9fr) minmax(0,.9fr) minmax(0,.8fr) minmax(0,1.1fr) auto; gap:.55rem; align-items:center; margin-bottom:.75rem; }
+    /* Credit entry layout: one company/customer name, vehicle, amount and nozzle selector. */
+    #creditList .credit-entry-row { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(0,1fr) minmax(0,.8fr) minmax(0,1.1fr) auto; gap:.55rem; align-items:center; margin-bottom:.75rem; }
     #creditList .credit-entry-row input, #creditList .credit-entry-row select { width:100%; min-width:0; }
+    #creditList .credit-entry-row .credit-customer-number { display:none !important; }
     #creditList .credit-entry-row .credit-name { grid-column:1; grid-row:1; }
-    #creditList .credit-entry-row .credit-customer-number { grid-column:2; grid-row:1; }
-    #creditList .credit-entry-row .credit-vehicle { grid-column:3; grid-row:1; }
-    #creditList .credit-entry-row .credit-amount { grid-column:4; grid-row:1; }
-    #creditList .credit-entry-row .credit-nozzle { grid-column:5; grid-row:1; min-height:44px; font-weight:700; border:2px solid #2563eb; border-radius:8px; padding:.55rem; background:var(--card-bg); }
-    #creditList .credit-entry-row .credit-remove { grid-column:6; grid-row:1; }
+    #creditList .credit-entry-row .credit-vehicle { grid-column:2; grid-row:1; }
+    #creditList .credit-entry-row .credit-amount { grid-column:3; grid-row:1; }
+    #creditList .credit-entry-row .credit-nozzle { grid-column:4; grid-row:1; min-height:44px; font-weight:700; border:2px solid #2563eb; border-radius:8px; padding:.55rem; background:var(--card-bg); }
+    #creditList .credit-entry-row .credit-remove { grid-column:5; grid-row:1; }
     #creditList .credit-entry-row .credit-fuel-type { grid-column:1; grid-row:2; }
     #creditList .credit-entry-row .credit-rate { grid-column:2; grid-row:2; }
     #creditList .credit-entry-row .credit-litres { grid-column:3; grid-row:2; }
     @media(max-width:760px) {
       #creditList .credit-entry-row { grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:.5rem; }
       #creditList .credit-entry-row .credit-name { grid-column:1 / -1; grid-row:1; }
-      #creditList .credit-entry-row .credit-customer-number { grid-column:1; grid-row:2; }
-      #creditList .credit-entry-row .credit-vehicle { grid-column:2; grid-row:2; }
-      #creditList .credit-entry-row .credit-amount { grid-column:1; grid-row:3; }
-      #creditList .credit-entry-row .credit-nozzle { grid-column:2; grid-row:3; }
+      #creditList .credit-entry-row .credit-vehicle { grid-column:1; grid-row:2; }
+      #creditList .credit-entry-row .credit-amount { grid-column:2; grid-row:2; }
+      #creditList .credit-entry-row .credit-nozzle { grid-column:1; grid-row:3; }
+      #creditList .credit-entry-row .credit-remove { grid-column:2; grid-row:3; justify-self:end; }
       #creditList .credit-entry-row .credit-fuel-type { grid-column:1; grid-row:4; }
       #creditList .credit-entry-row .credit-rate { grid-column:2; grid-row:4; }
       #creditList .credit-entry-row .credit-litres { grid-column:1; grid-row:5; }
-      #creditList .credit-entry-row .credit-remove { grid-column:2; grid-row:5; justify-self:end; }
     }
     .profile-card { display: flex; flex-direction: column; align-items: flex-end; text-align: right; line-height: 1.25; }
     .contacts-badge-container { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; margin-top: 3px; }
@@ -805,6 +804,21 @@
       /* ===== Company-wise consolidated credit report print ===== */
       #companyCreditReportArea table thead { display: table-header-group !important; }
       #companyCreditReportArea tr { page-break-inside: avoid !important; break-inside: avoid !important; }
+
+      /* Shared A4 pagination rules for every report printed through printElement. */
+      #printContainer { page-break-after: auto !important; break-after: auto !important; }
+      #printContainer table { page-break-after: auto !important; break-after: auto !important; border-collapse: collapse !important; }
+      #printContainer thead { display: table-header-group !important; }
+      #printContainer tfoot { display: table-row-group !important; }
+      #printContainer tr,
+      #printContainer .metric-box,
+      #printContainer .ccp-total,
+      #printContainer .ccp-grand,
+      #printContainer .tp-print-approval-footer { page-break-inside: avoid !important; break-inside: avoid !important; }
+      #printContainer .tp-print-brand-header { page-break-after: avoid !important; break-after: avoid !important; }
+      #printContainer p { orphans: 3; widows: 3; }
+      #printContainer img, #printContainer svg { max-width: 100% !important; }
+      .tp-print-approval-footer { grid-template-columns:minmax(0,1fr) minmax(0,1fr) 28mm !important; gap:5mm !important; margin-top:12mm !important; }
     }
 
     @media (max-width: 768px) {
@@ -1775,7 +1789,7 @@
       var setup = document.getElementById("nozzleSelect"); var nozzles = setup ? (window.nozzleConfigMap[setup.value] || []) : [];
       nozzles.forEach(function(n) { nozzleOptions += '<option value="' + n.id + '">' + safe(n.label) + '</option>'; });
       row.innerHTML = '<input type="text" placeholder="Customer / Company Name" class="credit-name" value="' + safe(name) + '" oninput="window.autoCalculateSales(); window.saveDraftEntries()">' +
-        '<input type="text" placeholder="Company / Customer No." class="credit-customer-number" value="' + safe(customerNumber) + '" oninput="window.saveDraftEntries()">' +
+        '<input type="hidden" class="credit-customer-number" value="' + safe(customerNumber) + '">' +
         '<input type="text" placeholder="Vehicle Number" class="credit-vehicle" value="' + safe(vehicle) + '" oninput="window.saveDraftEntries()">' +
         '<input type="number" min="0" step="0.01" placeholder="Amount (₹)" class="credit-amount" value="' + safe(amount) + '" oninput="window.calculateCreditRowAmount(this.parentElement)">' +
         '<select class="credit-nozzle" aria-label="Select Nozzle" onchange="window.refreshCreditRowRate(this)">' + nozzleOptions + '</select>' +
@@ -2023,11 +2037,11 @@
       var brandHeader = document.createElement("div");
       brandHeader.className = "tp-print-brand-header";
       brandHeader.style.cssText = "display:flex;align-items:center;justify-content:center;gap:12px;text-align:left;border-bottom:2px solid #1e3a8a;padding:0 0 9px;margin:0 0 12px;color:#111;font-family:Arial,Helvetica,sans-serif;";
-      brandHeader.innerHTML = '<svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" style="width:54px;height:54px;flex:0 0 54px;border-radius:12px;"><rect width="120" height="120" rx="26" fill="#1e3a8a"/><path d="M 28 46 C 35 16, 78 14, 94 34 C 72 28, 46 32, 28 46 Z" fill="#e11d48"/><path d="M 26 82 C 44 98, 82 96, 94 74 C 74 86, 46 86, 26 82 Z" fill="#ffffff"/><text x="60" y="64" font-family="Arial,sans-serif" font-size="23" font-weight="900" fill="#ffffff" text-anchor="middle">Thayy<tspan fill="#e11d48">i</tspan>l</text><path d="M 76.5 41 C 76.5 41, 80 45.5, 80 47.5 A 3.5 3.5 0 1 1 73 47.5 C 73 45.5, 76.5 41, 76.5 41 Z" fill="#e11d48"/><text x="60" y="77" font-family="Arial,sans-serif" font-size="9.5" font-weight="800" fill="#93c5fd" text-anchor="middle" letter-spacing="2.5">PETROLEUM</text></svg><div style="text-align:left;"><div style="font-size:18px;font-weight:800;letter-spacing:.4px;color:#1e3a8a;">THAYYIL PETROLEUM</div><div style="font-size:10px;font-weight:700;letter-spacing:1px;color:#475569;">MANAGEMENT SOFTWARE SYSTEM</div></div>';
+      brandHeader.innerHTML = '<svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" style="width:54px;height:54px;flex:0 0 54px;border-radius:12px;"><rect width="120" height="120" rx="26" fill="#1e3a8a"/><path d="M 28 46 C 35 16, 78 14, 94 34 C 72 28, 46 32, 28 46 Z" fill="#e11d48"/><path d="M 26 82 C 44 98, 82 96, 94 74 C 74 86, 46 86, 26 82 Z" fill="#ffffff"/><text x="60" y="64" font-family="system-ui,-apple-system,sans-serif" font-size="23" font-weight="900" fill="#ffffff" text-anchor="middle" letter-spacing="0.5">Thayy<tspan fill="#e11d48">i</tspan>l</text><path d="M 76.5 41 C 76.5 41, 80 45.5, 80 47.5 A 3.5 3.5 0 1 1 73 47.5 C 73 45.5, 76.5 41, 76.5 41 Z" fill="#e11d48"/><text x="60" y="77" font-family="system-ui,-apple-system,sans-serif" font-size="9.5" font-weight="800" fill="#93c5fd" text-anchor="middle" letter-spacing="2.5">PETROLEUM</text></svg><div style="text-align:left;"><div style="font-size:18px;font-weight:800;letter-spacing:.4px;color:#1e3a8a;">THAYYIL PETROLEUM</div><div style="font-size:10px;font-weight:700;letter-spacing:1px;color:#475569;">MANAGEMENT SOFTWARE SYSTEM</div></div>';
       clone.insertBefore(brandHeader, clone.firstChild);
 
       clone.querySelectorAll("input, select, textarea").forEach(function(inp) {
-        if (inp.tagName === "INPUT" && (inp.type === "checkbox" || inp.type === "radio")) return;
+        if (inp.tagName === "INPUT" && (inp.type === "hidden" || inp.type === "checkbox" || inp.type === "radio")) return;
         var span = document.createElement("span");
         span.textContent = inp.value || "";
         span.style.cssText = "display:inline-block; font-weight:inherit; color:inherit; padding:0; border:none; text-align: right; width: 100%; font-size: 12px;";
@@ -2039,7 +2053,7 @@
       var approvalFooter = document.createElement("div");
       approvalFooter.className = "tp-print-approval-footer";
       approvalFooter.style.cssText = "display:grid;grid-template-columns:1fr 1fr 110px;gap:16px;align-items:end;margin:28px 0 4px;padding-top:12px;border-top:1px solid #94a3b8;color:#111;font-family:Arial,Helvetica,sans-serif;page-break-inside:avoid;break-inside:avoid;";
-      approvalFooter.innerHTML = '<div style="min-width:0;"><div style="font-size:11px;font-weight:700;margin-bottom:34px;">OWNER SIGNATURE</div><div style="border-top:1px solid #111;width:100%;"></div></div><div style="min-width:0;"><div style="font-size:11px;font-weight:700;margin-bottom:34px;">MANAGER SIGNATURE</div><div style="border-top:1px solid #111;width:100%;"></div></div><div style="height:78px;border:1px solid #64748b;border-radius:4px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:10px;font-weight:700;color:#475569;padding:4px;box-sizing:border-box;">OFFICIAL<br>SEAL / STAMP</div>';
+      approvalFooter.innerHTML = '<div style="min-width:0;"><div style="font-size:11px;font-weight:700;margin-bottom:34px;">OWNER OF THE PUMP</div><div style="border-top:1px solid #111;width:100%;"></div></div><div style="min-width:0;"><div style="font-size:11px;font-weight:700;margin-bottom:34px;">MANAGER</div><div style="border-top:1px solid #111;width:100%;"></div></div><div style="height:78px;border:1px solid #64748b;border-radius:4px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:10px;font-weight:700;color:#475569;padding:4px;box-sizing:border-box;">COMPANY<br>SEAL / STAMP</div>';
       clone.appendChild(approvalFooter);
 
       container.appendChild(clone);
