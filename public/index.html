@@ -2922,6 +2922,47 @@
       setInterval(function() { if (document.visibilityState === "visible") window.pullRateSettingsFromServer(); }, 5000);
     });
   </script>
+
+  <!-- Print preview alignment: keep report content at the top of each page. -->
+  <style id="tp-print-top-alignment-fix">
+    @media print {
+      html, body {
+        display: block !important;
+        height: auto !important;
+        min-height: 0 !important;
+        align-items: flex-start !important;
+        justify-content: flex-start !important;
+      }
+      body.print-mode {
+        display: block !important;
+        position: static !important;
+        transform: none !important;
+        min-height: 0 !important;
+        height: auto !important;
+      }
+      body.print-mode #printContainer {
+        display: block !important;
+        position: relative !important;
+        top: auto !important;
+        left: auto !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        transform: none !important;
+        align-self: flex-start !important;
+        justify-self: start !important;
+        min-height: 0 !important;
+        height: auto !important;
+      }
+      body.print-mode #printContainer > * {
+        margin-top: 0 !important;
+        align-self: flex-start !important;
+      }
+      body.print-mode #printContainer .tp-print-brand-header {
+        margin-top: 0 !important;
+      }
+    }
+  </style>
+
 </head>
 <body>
 
