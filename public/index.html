@@ -6,7 +6,7 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
-  <meta name="app-build-version" content="2026.12.02-print-credit-layout-1">
+  <meta name="app-build-version" content="2026.12.03-print-top-align-1">
   <title>Thayyil Petroleum Management Software System</title>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <style>
@@ -505,7 +505,6 @@
     .print-container { display: none; }
 
     @media print {
-      @page { size: A4 portrait; margin: 10mm; }
 
       html, body {
         background: #fff !important;
@@ -825,7 +824,7 @@
       .tp-print-approval-footer { grid-template-columns:minmax(0,1fr) minmax(0,1fr) 28mm !important; gap:5mm !important; margin-top:12mm !important; }
     }
 
-    @media (max-width: 768px) {
+    @media screen and (max-width: 768px) {
       .sidebar { position: absolute; z-index: 50; height: 100%; transform: translateX(-100%); }
       .sidebar.open { transform: translateX(0); }
       .grid-6, .grid-collection { grid-template-columns: repeat(2, 1fr); }
@@ -2034,6 +2033,10 @@
       document.body.classList.remove("print-mode");
       var pageStyle = document.getElementById("dynamicPrintPage");
       if (pageStyle && pageStyle.parentNode) pageStyle.parentNode.removeChild(pageStyle);
+      if (window._prevPrintScroll) {
+        window.scrollTo(window._prevPrintScroll.x, window._prevPrintScroll.y);
+        window._prevPrintScroll = null;
+      }
     };
 
     window.printElement = function(el, options) {
@@ -2044,9 +2047,18 @@
 
       /* A second print request safely replaces any abandoned previous clone. */
       window._finishPrintJob();
+
+      if (document.body.firstChild !== container) {
+        document.body.insertBefore(container, document.body.firstChild);
+      }
+      window._prevPrintScroll = { x: window.scrollX || 0, y: window.scrollY || 0 };
+      window.scrollTo(0, 0);
+
       var clone = el.cloneNode(true);
       clone.classList.remove("hidden");
-      clone.style.display = "";
+      clone.style.display = "block";
+      clone.style.marginTop = "0";
+      clone.style.paddingTop = "0";
       clone.querySelectorAll(".no-print").forEach(function(n) { if (n.parentNode) n.parentNode.removeChild(n); });
       clone.querySelectorAll(".hidden").forEach(function(n) { if (n.parentNode) n.parentNode.removeChild(n); });
 
@@ -2058,7 +2070,7 @@
       /* Branding and approval block are part of the print clone only. */
       var brandHeader = document.createElement("div");
       brandHeader.className = "tp-print-brand-header";
-      brandHeader.style.cssText = "display:flex;align-items:center;justify-content:center;gap:12px;text-align:left;border-bottom:2px solid #1e3a8a;padding:0 0 9px;margin:0 0 12px;color:#111;font-family:Arial,Helvetica,sans-serif;";
+      brandHeader.style.cssText = "display:flex;align-items:center;justify-content:center;gap:12px;text-align:left;border-bottom:2px solid #1e3a8a;padding:0 0 8px;margin:0 0 10px;color:#111;font-family:Arial,Helvetica,sans-serif;";
       brandHeader.innerHTML = '<svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" style="width:54px;height:54px;flex:0 0 54px;border-radius:12px;"><rect width="120" height="120" rx="26" fill="#1e3a8a"/><path d="M 28 46 C 35 16, 78 14, 94 34 C 72 28, 46 32, 28 46 Z" fill="#e11d48"/><path d="M 26 82 C 44 98, 82 96, 94 74 C 74 86, 46 86, 26 82 Z" fill="#ffffff"/><text x="60" y="64" font-family="system-ui,-apple-system,sans-serif" font-size="23" font-weight="900" fill="#ffffff" text-anchor="middle" letter-spacing="0.5">Thayy<tspan fill="#e11d48">i</tspan>l</text><path d="M 76.5 41 C 76.5 41, 80 45.5, 80 47.5 A 3.5 3.5 0 1 1 73 47.5 C 73 45.5, 76.5 41, 76.5 41 Z" fill="#e11d48"/><text x="60" y="77" font-family="system-ui,-apple-system,sans-serif" font-size="9.5" font-weight="800" fill="#93c5fd" text-anchor="middle" letter-spacing="2.5">PETROLEUM</text></svg><div style="text-align:left;"><div style="font-size:18px;font-weight:800;letter-spacing:.4px;color:#1e3a8a;">THAYYIL PETROLEUM</div><div style="font-size:10px;font-weight:700;letter-spacing:1px;color:#475569;">MANAGEMENT SOFTWARE SYSTEM</div></div>';
       clone.insertBefore(brandHeader, clone.firstChild);
 
@@ -2073,18 +2085,26 @@
 
       var approvalFooter = document.createElement("div");
       approvalFooter.className = "tp-print-approval-footer";
-      approvalFooter.style.cssText = "display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 28mm;gap:5mm;align-items:end;margin:12mm 0 4px;padding-top:5mm;border-top:none;color:#111;font-family:Arial,Helvetica,sans-serif;page-break-inside:avoid;break-inside:avoid;";
+      approvalFooter.style.cssText = "display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 28mm;gap:5mm;align-items:end;margin:10mm 0 0;padding-top:4mm;border-top:none;color:#111;font-family:Arial,Helvetica,sans-serif;page-break-inside:avoid;break-inside:avoid;";
       approvalFooter.innerHTML = '<div style="min-width:0;"><div style="font-size:11px;font-weight:700;margin-bottom:34px;">OWNER OF THE PUMP</div><div style="border-top:1px solid #111;width:100%;"></div></div><div style="min-width:0;"><div style="font-size:11px;font-weight:700;margin-bottom:34px;">MANAGER</div><div style="border-top:1px solid #111;width:100%;"></div></div><div style="height:24mm;border:1px solid #64748b;border-radius:4px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:10px;font-weight:700;color:#475569;padding:4px;box-sizing:border-box;">COMPANY<br>SEAL / STAMP</div>';
       clone.appendChild(approvalFooter);
       container.appendChild(clone);
 
-      /* This final @page rule is appended after report-specific styles so a
-         report cannot accidentally override the selected A4 orientation. */
+      /* This final @page rule is appended to <head> after report-specific styles
+         so a report cannot accidentally override the selected A4 orientation. */
       var pageStyle = document.createElement("style");
       pageStyle.id = "dynamicPrintPage";
-      pageStyle.textContent = "@media print { @page { size: A4 " + (options.landscape ? "landscape" : "portrait") + "; margin: 8mm; } #printContainer, #printContainer * { box-sizing: border-box; } #printContainer { width:100% !important; max-width:100% !important; min-width:0 !important; } #printContainer .ccp-group { overflow:visible !important; break-inside:auto !important; page-break-inside:auto !important; } #printContainer .ccp-vehicle, #printContainer .ccp-total, #printContainer .ccp-grand { break-inside:avoid !important; page-break-inside:avoid !important; } }";
-      document.body.appendChild(pageStyle);
+      pageStyle.textContent =
+        "@page { size: A4 " + (options.landscape ? "landscape" : "portrait") + "; margin: 6mm 8mm 8mm 8mm; } " +
+        "@media print { " +
+          "#printContainer, #printContainer * { box-sizing: border-box; } " +
+          "#printContainer { display:block !important; position:static !important; width:100% !important; max-width:100% !important; min-width:0 !important; margin:0 !important; padding:0 !important; } " +
+          "#printContainer .ccp-group { overflow:visible !important; break-inside:auto !important; page-break-inside:auto !important; } " +
+          "#printContainer .ccp-vehicle, #printContainer .ccp-total, #printContainer .ccp-grand { break-inside:avoid !important; page-break-inside:avoid !important; } " +
+        "}";
+      (document.head || document.body).appendChild(pageStyle);
       document.body.classList.add("print-mode");
+      void container.offsetHeight;
 
       window._activePrintAfterHandler = function() { window._finishPrintJob(); };
       window.addEventListener("afterprint", window._activePrintAfterHandler);
@@ -2761,7 +2781,7 @@
 
       var html = '<div class="company-credit-print" style="background:#fff;color:#111827;padding:12px;font-family:Arial,sans-serif;">';
       html += '<style>' +
-        '.company-credit-print{font-size:12px;line-height:1.35}.ccp-head{text-align:center;border-bottom:2px solid #173d70;padding-bottom:10px;margin-bottom:12px}.ccp-head h2{font-size:17px;margin:0 0 4px;color:#173d70}.ccp-sub{font-size:12px;color:#475569}.ccp-meta{display:flex;flex-wrap:wrap;gap:8px 18px;padding:10px;background:#f1f5f9;border:1px solid #cbd5e1;border-radius:8px;margin-bottom:12px}.ccp-totals{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}.ccp-total{padding:10px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc}.ccp-total small{display:block;font-size:10px;font-weight:700;color:#475569}.ccp-total strong{display:block;font-size:16px;margin-top:4px}.ccp-group{border:1px solid #cbd5e1;border-radius:8px;margin:12px 0;overflow:hidden;break-inside:avoid;page-break-inside:avoid}.ccp-group-title{background:#eaf2ff;padding:8px 10px;font-weight:700;color:#173d70}.ccp-fuel{padding:8px 10px;background:#f8fafc;border-bottom:1px solid #e2e8f0}.ccp-vehicle{padding:9px 10px;border-top:1px solid #e2e8f0}.ccp-vehicle:first-of-type{border-top:0}.ccp-vtitle{font-size:13px;font-weight:800;color:#173d70;margin-bottom:6px}.ccp-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 14px}.ccp-field span{display:block;color:#64748b;font-size:10px}.ccp-field b{display:block;font-size:12px;overflow-wrap:anywhere}.ccp-payment{margin-top:7px;padding-top:6px;border-top:1px dashed #cbd5e1}.ccp-payment-title{font-weight:700;font-size:10px;margin-bottom:3px}.ccp-payment-row{display:flex;justify-content:space-between;gap:10px;padding:2px 0}.ccp-grand{margin-top:14px;padding:12px;background:#173d70;color:#fff;border-radius:8px;break-inside:avoid;page-break-inside:avoid}.ccp-grand-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}.ccp-grand small{display:block;color:#dbeafe;font-size:10px}.ccp-grand b{display:block;font-size:15px;margin-top:3px}.ccp-note{font-size:10px;color:#64748b;margin-top:8px}@media print{@page{size:A4 portrait;margin:10mm}.company-credit-print{padding:0!important}.ccp-group,.ccp-total,.ccp-grand{break-inside:avoid;page-break-inside:avoid}.ccp-group-title{-webkit-print-color-adjust:exact;print-color-adjust:exact}.ccp-grand{-webkit-print-color-adjust:exact;print-color-adjust:exact}}' +
+        '.company-credit-print{font-size:12px;line-height:1.35}.ccp-head{text-align:center;border-bottom:2px solid #173d70;padding-bottom:10px;margin-bottom:12px}.ccp-head h2{font-size:17px;margin:0 0 4px;color:#173d70}.ccp-sub{font-size:12px;color:#475569}.ccp-meta{display:flex;flex-wrap:wrap;gap:8px 18px;padding:10px;background:#f1f5f9;border:1px solid #cbd5e1;border-radius:8px;margin-bottom:12px}.ccp-totals{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}.ccp-total{padding:10px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc}.ccp-total small{display:block;font-size:10px;font-weight:700;color:#475569}.ccp-total strong{display:block;font-size:16px;margin-top:4px}.ccp-group{border:1px solid #cbd5e1;border-radius:8px;margin:12px 0;overflow:hidden;break-inside:avoid;page-break-inside:avoid}.ccp-group-title{background:#eaf2ff;padding:8px 10px;font-weight:700;color:#173d70}.ccp-fuel{padding:8px 10px;background:#f8fafc;border-bottom:1px solid #e2e8f0}.ccp-vehicle{padding:9px 10px;border-top:1px solid #e2e8f0}.ccp-vehicle:first-of-type{border-top:0}.ccp-vtitle{font-size:13px;font-weight:800;color:#173d70;margin-bottom:6px}.ccp-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 14px}.ccp-field span{display:block;color:#64748b;font-size:10px}.ccp-field b{display:block;font-size:12px;overflow-wrap:anywhere}.ccp-payment{margin-top:7px;padding-top:6px;border-top:1px dashed #cbd5e1}.ccp-payment-title{font-weight:700;font-size:10px;margin-bottom:3px}.ccp-payment-row{display:flex;justify-content:space-between;gap:10px;padding:2px 0}.ccp-grand{margin-top:14px;padding:12px;background:#173d70;color:#fff;border-radius:8px;break-inside:avoid;page-break-inside:avoid}.ccp-grand-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}.ccp-grand small{display:block;color:#dbeafe;font-size:10px}.ccp-grand b{display:block;font-size:15px;margin-top:3px}.ccp-note{font-size:10px;color:#64748b;margin-top:8px}@media print{.company-credit-print{padding:0!important}.ccp-total,.ccp-grand{break-inside:avoid;page-break-inside:avoid}.ccp-group-title{-webkit-print-color-adjust:exact;print-color-adjust:exact}.ccp-grand{-webkit-print-color-adjust:exact;print-color-adjust:exact}}' +
       '</style>';
       html += '<div class="ccp-head"><h2>THAYYIL PETROLEUM MANAGEMENT SOFTWARE SYSTEM</h2><div class="ccp-sub">Company Credit Statement</div></div>';
       html += '<div class="ccp-meta"><div><b>Company / Customer:</b> ' + esc(name) + '</div>';
@@ -2925,40 +2945,112 @@
 
   <!-- Print preview alignment: keep report content at the top of each page. -->
   <style id="tp-print-top-alignment-fix">
+    @page {
+      size: A4 portrait;
+      margin: 6mm 8mm 8mm 8mm;
+    }
+
     @media print {
-      html, body {
+      * {
+        transition: none !important;
+        animation: none !important;
+      }
+
+      html,
+      body {
         display: block !important;
+        width: 100% !important;
         height: auto !important;
         min-height: 0 !important;
-        align-items: flex-start !important;
-        justify-content: flex-start !important;
-      }
-      body.print-mode {
-        display: block !important;
-        position: static !important;
-        transform: none !important;
-        min-height: 0 !important;
-        height: auto !important;
-      }
-      body.print-mode #printContainer {
-        display: block !important;
-        position: relative !important;
-        top: auto !important;
-        left: auto !important;
+        max-height: none !important;
         margin: 0 !important;
         padding: 0 !important;
+        overflow: visible !important;
+        position: static !important;
+        vertical-align: top !important;
         transform: none !important;
-        align-self: flex-start !important;
-        justify-self: start !important;
-        min-height: 0 !important;
+        background: #ffffff !important;
+        color: #000000 !important;
+      }
+
+      body.print-mode > *:not(#printContainer) {
+        display: none !important;
+        height: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        overflow: hidden !important;
+      }
+
+      body.print-mode #printContainer {
+        display: block !important;
+        position: static !important;
+        top: 0 !important;
+        left: 0 !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        min-width: 0 !important;
         height: auto !important;
+        min-height: 0 !important;
+        max-height: none !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        vertical-align: top !important;
+        transform: none !important;
+        page-break-before: avoid !important;
+        break-before: avoid !important;
+        page-break-after: auto !important;
+        break-after: auto !important;
       }
+
       body.print-mode #printContainer > * {
-        margin-top: 0 !important;
-        align-self: flex-start !important;
+        display: block !important;
+        position: static !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        min-width: 0 !important;
+        height: auto !important;
+        min-height: 0 !important;
+        max-height: none !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: none !important;
+        box-shadow: none !important;
+        overflow: visible !important;
+        vertical-align: top !important;
+        page-break-before: avoid !important;
+        break-before: avoid !important;
       }
+
       body.print-mode #printContainer .tp-print-brand-header {
-        margin-top: 0 !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        margin: 0 0 8px 0 !important;
+        padding: 0 0 8px 0 !important;
+        page-break-before: avoid !important;
+        break-before: avoid !important;
+      }
+
+      body.print-mode #printContainer .print-only-title {
+        margin: 0 0 8px 0 !important;
+        padding: 0 !important;
+      }
+
+      body.print-mode #printContainer .receipt-body,
+      body.print-mode #printContainer #dailyReconcilePrintArea,
+      body.print-mode #printContainer .company-credit-print {
+        padding: 0 !important;
+        margin: 0 !important;
+        border: none !important;
+        overflow: visible !important;
+        max-height: none !important;
+      }
+
+      body.print-mode #printContainer .tp-print-approval-footer {
+        margin: 10mm 0 0 0 !important;
+        padding: 4mm 0 0 0 !important;
+        page-break-inside: avoid !important;
+        break-inside: avoid !important;
       }
     }
   </style>
@@ -3460,7 +3552,7 @@
 
   <script id="app-version-refresh">
     (function() {
-      var CURRENT_BUILD = "2026.12.02-print-credit-layout-1";
+      var CURRENT_BUILD = "2026.12.03-print-top-align-1";
       var CHECK_INTERVAL_MS = 5 * 60 * 1000;
       var checking = false;
       function showUpdateNotice() {
