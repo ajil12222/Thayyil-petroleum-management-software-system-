@@ -506,14 +506,31 @@
 
     @media print {
 
+      /* Single authoritative reset — do not duplicate html/body/@page rules
+         anywhere else in this document. A second, later @media print block
+         with its own @page/html/body rules previously existed and conflicted
+         with the per-report landscape sizing below; that caused print
+         previews (mobile and desktop) to intermittently fall back to a
+         narrower/portrait layout and shrink or clip the report tables. */
+      * {
+        transition: none !important;
+        animation: none !important;
+      }
+
       html, body {
+        display: block !important;
         background: #fff !important;
         color: #000 !important;
         width: 100% !important;
         height: auto !important;
+        min-height: 0 !important;
+        max-height: none !important;
         overflow: visible !important;
         margin: 0 !important;
         padding: 0 !important;
+        position: static !important;
+        vertical-align: top !important;
+        transform: none !important;
         -webkit-print-color-adjust: exact !important;
         print-color-adjust: exact !important;
         color-adjust: exact !important;
@@ -526,21 +543,61 @@
       .main-content { display: block !important; width: 100% !important; max-width: 100% !important; overflow: visible !important; height: auto !important; }
       .content-area { padding: 0 !important; gap: 0 !important; width: 100% !important; max-width: 100% !important; display: block !important; }
 
-      body.print-mode > *:not(#printContainer) { display: none !important; }
+      body.print-mode > *:not(#printContainer) {
+        display: none !important;
+        height: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        overflow: hidden !important;
+      }
 
       #printContainer {
         font-family: Arial, Helvetica, sans-serif !important;
         display: block !important;
         visibility: visible !important;
+        position: static !important;
+        top: 0 !important;
+        left: 0 !important;
         width: 100% !important;
         max-width: 100% !important;
-        min-width: 100% !important;
+        min-width: 0 !important;
+        height: auto !important;
+        min-height: 0 !important;
+        max-height: none !important;
         margin: 0 !important;
         padding: 0 !important;
         box-sizing: border-box !important;
-        position: static !important;
+        vertical-align: top !important;
+        transform: none !important;
         background: #fff !important;
         color: #000 !important;
+        page-break-before: avoid !important;
+        break-before: avoid !important;
+      }
+
+      /* Every direct child of #printContainer is the root of whatever report
+         was cloned for printing (it may or may not carry .panel/.card), so
+         this reset — not just the narrower .panel/.card rule below — is what
+         guarantees ANY report fills the full printable width with no stray
+         padding/border/margin left over from its on-screen layout. */
+      #printContainer > * {
+        display: block !important;
+        position: static !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        min-width: 0 !important;
+        height: auto !important;
+        min-height: 0 !important;
+        max-height: none !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: none !important;
+        box-shadow: none !important;
+        overflow: visible !important;
+        vertical-align: top !important;
+        box-sizing: border-box !important;
+        page-break-before: avoid !important;
+        break-before: avoid !important;
       }
 
       #printContainer .panel,
@@ -554,6 +611,38 @@
         margin: 0 0 8px 0 !important;
         background: #fff !important;
         color: #000 !important;
+      }
+
+      /* Reports that aren't wrapped in .panel/.card (24-Hr Reconciliation,
+         the company-wise credit report, the receipt slip) carry their own
+         inline padding/border for on-screen display — strip it for print so
+         it doesn't eat into the printable width. */
+      #printContainer .receipt-body,
+      #printContainer #dailyReconcilePrintArea,
+      #printContainer .company-credit-print {
+        padding: 0 !important;
+        margin: 0 !important;
+        border: none !important;
+        overflow: visible !important;
+        max-height: none !important;
+      }
+
+      /* ===== Landscape reports: pin the exact A4-landscape content width =====
+         297mm page − 8mm right margin − 8mm left margin (see the @page rule
+         below and the matching dynamic @page written in window.printElement)
+         = 281mm. Percentage widths above already target 100%, but some
+         WebView/print-preview engines resolve "100%" against the on-screen
+         viewport rather than the true page content box when a layout was
+         produced for a different orientation a moment earlier; pinning an
+         explicit physical width on these three report roots removes that
+         ambiguity so the table can never be laid out narrower than the
+         full landscape page. */
+      #printContainer #auditPrintSection,
+      #printContainer #dailyReconcilePrintArea,
+      #printContainer #creditBillPrintSection {
+        width: 281mm !important;
+        max-width: 281mm !important;
+        min-width: 281mm !important;
       }
 
       #dayBookPrintTitle { display: block !important; text-align: center !important; font-weight: bold !important; font-size: 16px !important; margin-bottom: 10px !important; color: #000 !important; }
@@ -668,8 +757,10 @@
         color-adjust: exact !important;
       }
 
-      /* ===== Audit print — all columns fit on one landscape page ===== */
-      #auditPrintSection { width: 100% !important; max-width: 100% !important; }
+      /* ===== Audit print — all columns fit on one landscape page =====
+         (width/max-width for #auditPrintSection itself is pinned to the
+         full 281mm landscape content width above — not repeated here, so
+         there is only one authoritative width declaration for this root.) */
       .audit-table-wrap { overflow: visible !important; border: none !important; width: 100% !important; }
       #auditSubmissionsTable {
         table-layout: fixed !important;
@@ -691,11 +782,23 @@
       #auditSubmissionsTable .no-print { display: none !important; }
       #auditSubmissionsTable thead { display: table-header-group !important; }
       #auditSubmissionsTable tr { page-break-inside: avoid !important; break-inside: avoid !important; }
-
-      /* ===== Credit Bill print — Date through Satisfaction Bar / Status only ===== */
-      #creditBillPrintSection {
-        width: 100% !important;
+      /* Badges/spans inside a cell (pair labels, credit/HP-pay breakdown lines)
+         can carry their own on-screen white-space/width styling; force them
+         to wrap and stay within their cell so long content can't bleed past
+         the cell edge and get clipped at the page boundary during print. */
+      #auditSubmissionsTable td *,
+      #auditSubmissionsTable th * {
+        white-space: normal !important;
         max-width: 100% !important;
+        overflow-wrap: break-word !important;
+        word-break: break-word !important;
+        box-sizing: border-box !important;
+      }
+
+      /* ===== Credit Bill print — Date through Satisfaction Bar / Status only =====
+         (width/max-width for #creditBillPrintSection itself is pinned to the
+         full 281mm landscape content width above, so it isn't repeated here.) */
+      #creditBillPrintSection {
         padding: 0 !important;
         margin: 0 !important;
         border: none !important;
@@ -734,6 +837,19 @@
         color-adjust: exact !important;
       }
       #creditBillTable th { white-space: nowrap !important; }
+      /* Staff name / customer name text sits inside a <small>/<strong> below
+         the main label in several cells; let it wrap instead of forcing a
+         single unbreakable line, so a long name can't bleed past its cell
+         and get clipped at the page edge. (.badge labels below stay nowrap
+         intentionally — that rule is more specific and still wins.) */
+      #creditBillTable td *,
+      #creditBillTable th * {
+        white-space: normal !important;
+        max-width: 100% !important;
+        overflow-wrap: break-word !important;
+        word-break: break-word !important;
+        box-sizing: border-box !important;
+      }
       #creditBillTable td span {
         font-size: 9.5px !important;
         text-align: inherit !important;
@@ -799,6 +915,15 @@
       #dailyReconcilePrintArea tr { page-break-inside: avoid !important; break-inside: avoid !important; }
       #dailyReconcilePrintArea .grid-3,
       #dailyReconcilePrintArea .metric-box { page-break-inside: avoid !important; break-inside: avoid !important; }
+      #dailyReconcilePrintArea table { width: 100% !important; max-width: 100% !important; table-layout: auto !important; }
+      #dailyReconcilePrintArea td *,
+      #dailyReconcilePrintArea th * {
+        white-space: normal !important;
+        max-width: 100% !important;
+        overflow-wrap: break-word !important;
+        word-break: break-word !important;
+        box-sizing: border-box !important;
+      }
 
       /* ===== Company-wise consolidated credit report print ===== */
       #companyCreditReportArea table thead { display: table-header-group !important; }
@@ -821,7 +946,16 @@
          clipping/keeping the entire group together causes blank or oversized pages. */
       #printContainer .ccp-group { overflow: visible !important; break-inside: auto !important; page-break-inside: auto !important; }
       #printContainer .ccp-vehicle { break-inside: avoid !important; page-break-inside: avoid !important; }
-      .tp-print-approval-footer { grid-template-columns:minmax(0,1fr) minmax(0,1fr) 28mm !important; gap:5mm !important; margin-top:12mm !important; }
+      .tp-print-approval-footer { grid-template-columns:minmax(0,1fr) minmax(0,1fr) 28mm !important; gap:5mm !important; margin-top:12mm !important; padding-top:4mm !important; }
+    }
+
+    /* Single authoritative default page box. Per-report orientation (the
+       three landscape reports above, vs. the portrait default used by Day
+       Book / Staff print / the receipt slip) is still set dynamically per
+       print job in window.printElement(), which always overrides this. */
+    @page {
+      size: A4 portrait;
+      margin: 6mm 8mm 8mm 8mm;
     }
 
     @media screen and (max-width: 768px) {
@@ -2411,7 +2545,7 @@
         else if (stat.netVariance < 0) { sumVarianceDisplay = "Short: ₹ - " + window.fmtCurr(Math.abs(stat.netVariance)); sumVarianceColor = "#dc2626"; }
         else { sumVarianceDisplay = "Plus: + ₹ " + window.fmtCurr(stat.netVariance); sumVarianceColor = "#16a34a"; }
         var str = document.createElement("tr");
-        str.innerHTML = '<td><strong>' + uname + '</strong></td><td>' + stat.shiftsCount + ' shifts</td><td>' + stat.totalHours.toFixed(1) + ' hrs</td><td>₹ ' + window.fmtCurr(stat.gross) + '</td><td><span style="color:' + sumVarianceColor + '; font-weight:600;">' + sumVarianceDisplay + '</span></td><td><span style="color:' + (stat.salaryAdvance > 0 ? '#d97706' : 'var(--text-muted)') + '; font-weight:700;">₹ ' + window.fmtCurr(stat.salaryAdvance) + '</span>' + advBreakdownHtml + '</td><td><strong style="color:' + (stat.net < 0 ? '#dc2626' : '#0000FF') + '; font-size:1rem;">₹ ' + window.fmtCurr(stat.net) + '</strong></td>';
+        str.innerHTML = '<td><strong>' + uname + '</strong></td><td>' + stat.shiftsCount + ' shifts</td><td>' + stat.totalHours.toFixed(1) + ' hrs</td><td>₹ ' + window.fmtCurr(stat.gross) + '</td><td><span style="color:' + sumVarianceColor + '; font-weight:600;">' + sumVarianceDisplay + '</span></td><td><span style="color:' + (stat.salaryAdvance > 0 ? '#d97706' : 'var(--text-muted)') + '; font-weight:700;">₹ ' + window.fmtCurr(stat.salaryAdvance) + '</span>' + advBreakdownHtml + '</td><td><strong style="color:' + (stat.net < 0 ? '#dc2626' : '#000000') + '; font-size:1rem;">₹ ' + window.fmtCurr(stat.net) + '</strong></td>';
         summaryBody.appendChild(str);
       });
     };
@@ -2943,117 +3077,6 @@
     });
   </script>
 
-  <!-- Print preview alignment: keep report content at the top of each page. -->
-  <style id="tp-print-top-alignment-fix">
-    @page {
-      size: A4 portrait;
-      margin: 6mm 8mm 8mm 8mm;
-    }
-
-    @media print {
-      * {
-        transition: none !important;
-        animation: none !important;
-      }
-
-      html,
-      body {
-        display: block !important;
-        width: 100% !important;
-        height: auto !important;
-        min-height: 0 !important;
-        max-height: none !important;
-        margin: 0 !important;
-        padding: 0 !important;
-        overflow: visible !important;
-        position: static !important;
-        vertical-align: top !important;
-        transform: none !important;
-        background: #ffffff !important;
-        color: #000000 !important;
-      }
-
-      body.print-mode > *:not(#printContainer) {
-        display: none !important;
-        height: 0 !important;
-        margin: 0 !important;
-        padding: 0 !important;
-        overflow: hidden !important;
-      }
-
-      body.print-mode #printContainer {
-        display: block !important;
-        position: static !important;
-        top: 0 !important;
-        left: 0 !important;
-        width: 100% !important;
-        max-width: 100% !important;
-        min-width: 0 !important;
-        height: auto !important;
-        min-height: 0 !important;
-        max-height: none !important;
-        margin: 0 !important;
-        padding: 0 !important;
-        vertical-align: top !important;
-        transform: none !important;
-        page-break-before: avoid !important;
-        break-before: avoid !important;
-        page-break-after: auto !important;
-        break-after: auto !important;
-      }
-
-      body.print-mode #printContainer > * {
-        display: block !important;
-        position: static !important;
-        width: 100% !important;
-        max-width: 100% !important;
-        min-width: 0 !important;
-        height: auto !important;
-        min-height: 0 !important;
-        max-height: none !important;
-        margin: 0 !important;
-        padding: 0 !important;
-        border: none !important;
-        box-shadow: none !important;
-        overflow: visible !important;
-        vertical-align: top !important;
-        page-break-before: avoid !important;
-        break-before: avoid !important;
-      }
-
-      body.print-mode #printContainer .tp-print-brand-header {
-        display: flex !important;
-        align-items: center !important;
-        justify-content: center !important;
-        margin: 0 0 8px 0 !important;
-        padding: 0 0 8px 0 !important;
-        page-break-before: avoid !important;
-        break-before: avoid !important;
-      }
-
-      body.print-mode #printContainer .print-only-title {
-        margin: 0 0 8px 0 !important;
-        padding: 0 !important;
-      }
-
-      body.print-mode #printContainer .receipt-body,
-      body.print-mode #printContainer #dailyReconcilePrintArea,
-      body.print-mode #printContainer .company-credit-print {
-        padding: 0 !important;
-        margin: 0 !important;
-        border: none !important;
-        overflow: visible !important;
-        max-height: none !important;
-      }
-
-      body.print-mode #printContainer .tp-print-approval-footer {
-        margin: 10mm 0 0 0 !important;
-        padding: 4mm 0 0 0 !important;
-        page-break-inside: avoid !important;
-        break-inside: avoid !important;
-      }
-    }
-  </style>
 
 </head>
 <body>
