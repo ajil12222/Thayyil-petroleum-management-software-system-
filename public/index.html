@@ -9,7 +9,7 @@
   <meta name="app-build-version" content="2026.12.03-print-top-align-1">
   <title>Thayyil Petroleum Management Software System</title>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <style>
+  <style id="tpMainStylesheet">
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; transition: background-color 0.25s, color 0.25s, border-color 0.25s; }
     :root { --bg-color:#f1f5f9; --card-bg:#ffffff; --text-color:#1e293b; --text-muted:#64748b; --border-color:#e2e8f0; --header-bg:#ffffff; --sidebar-bg:#0f172a; --panel-bg:#ffffff; --input-bg:#ffffff; --input-border:#cbd5e1; --table-head-bg:#f8fafc; --daybook-op-bg:#fefce8; --daybook-op-text:#854d0e; --daybook-bank-bg:#f0fdf4; --daybook-cdm-bg:#f0f9ff; --daybook-exp-bg:#f1f5f9; --daybook-act-bg:#eff6ff; --chart-track:#e2e8f0; }
 
@@ -2173,9 +2173,110 @@
       }
     };
 
+    /* Landscape reports (Audit, 24-Hr Reconciliation, Credit Bill Register) are
+       printed from a dedicated, isolated same-origin <iframe> instead of the
+       main document. Some mobile Chrome/WebView print pipelines size the
+       printed canvas from the CURRENT page's overall layout (sidebar, other
+       hidden tabs, off-screen responsive-table wrappers, etc.) rather than
+       purely from what @media print leaves visible, which can shrink the
+       whole report to a fraction of the page even though every element
+       outside #printContainer is display:none. Printing a brand-new
+       document that contains nothing but the report and its own @page/CSS
+       removes that entire class of mobile-only print bugs at the source. */
+    window._buildIsolatedPrintClone = function(el) {
+      var clone = el.cloneNode(true);
+      clone.classList.remove("hidden");
+      clone.style.display = "block";
+      clone.style.margin = "0";
+      clone.style.padding = "0";
+      clone.querySelectorAll(".no-print").forEach(function(n) { if (n.parentNode) n.parentNode.removeChild(n); });
+      clone.querySelectorAll(".hidden").forEach(function(n) { if (n.parentNode) n.parentNode.removeChild(n); });
+      clone.querySelectorAll("input, select, textarea").forEach(function(inp) {
+        if (inp.tagName === "INPUT" && (inp.type === "hidden" || inp.type === "checkbox" || inp.type === "radio")) return;
+        var span = document.createElement("span");
+        span.textContent = inp.value || "";
+        span.style.cssText = "display:inline-block;font-weight:inherit;color:inherit;padding:0;border:none;text-align:center;width:100%;font-size:12px;";
+        inp.parentNode.replaceChild(span, inp);
+      });
+      return clone;
+    };
+
+    window._tpBrandHeaderHTML = '<svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" style="width:54px;height:54px;flex:0 0 54px;border-radius:12px;"><rect width="120" height="120" rx="26" fill="#1e3a8a"/><path d="M 28 46 C 35 16, 78 14, 94 34 C 72 28, 46 32, 28 46 Z" fill="#e11d48"/><path d="M 26 82 C 44 98, 82 96, 94 74 C 74 86, 46 86, 26 82 Z" fill="#ffffff"/><text x="60" y="64" font-family="system-ui,-apple-system,sans-serif" font-size="23" font-weight="900" fill="#ffffff" text-anchor="middle" letter-spacing="0.5">Thayy<tspan fill="#e11d48">i</tspan>l</text><path d="M 76.5 41 C 76.5 41, 80 45.5, 80 47.5 A 3.5 3.5 0 1 1 73 47.5 C 73 45.5, 76.5 41, 76.5 41 Z" fill="#e11d48"/><text x="60" y="77" font-family="system-ui,-apple-system,sans-serif" font-size="9.5" font-weight="800" fill="#93c5fd" text-anchor="middle" letter-spacing="2.5">PETROLEUM</text></svg><div style="text-align:left;"><div style="font-size:18px;font-weight:800;letter-spacing:.4px;color:#1e3a8a;">THAYYIL PETROLEUM</div><div style="font-size:10px;font-weight:700;letter-spacing:1px;color:#475569;">MANAGEMENT SOFTWARE SYSTEM</div></div>';
+
+    window._tpApprovalFooterHTML = '<div style="min-width:0;"><div style="font-size:11px;font-weight:700;margin-bottom:34px;">OWNER OF THE PUMP</div><div style="border-top:1px solid #111;width:100%;"></div></div><div style="min-width:0;"><div style="font-size:11px;font-weight:700;margin-bottom:34px;">MANAGER</div><div style="border-top:1px solid #111;width:100%;"></div></div><div style="height:24mm;border:1px solid #64748b;border-radius:4px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:10px;font-weight:700;color:#475569;padding:4px;box-sizing:border-box;">COMPANY<br>SEAL / STAMP</div>';
+
+    window._finishIsolatedPrintJob = function() {
+      if (window._isolatedPrintCleanupTimer) { clearTimeout(window._isolatedPrintCleanupTimer); window._isolatedPrintCleanupTimer = null; }
+      var frame = document.getElementById("tpIsolatedPrintFrame");
+      if (!frame) return;
+      if (window._activeIsolatedPrintAfterHandler && frame.contentWindow) {
+        try { frame.contentWindow.removeEventListener("afterprint", window._activeIsolatedPrintAfterHandler); } catch (e) {}
+        window._activeIsolatedPrintAfterHandler = null;
+      }
+      setTimeout(function() { if (frame.parentNode) frame.parentNode.removeChild(frame); }, 500);
+    };
+
+    window.printLandscapeReportIsolated = function(el) {
+      if (!el) { alert("Nothing to print."); return; }
+
+      /* A second print request safely replaces any abandoned previous frame. */
+      window._finishIsolatedPrintJob();
+      var oldFrame = document.getElementById("tpIsolatedPrintFrame");
+      if (oldFrame && oldFrame.parentNode) oldFrame.parentNode.removeChild(oldFrame);
+
+      var clone = window._buildIsolatedPrintClone(el);
+      var mainCss = document.getElementById("tpMainStylesheet");
+      var cssText = mainCss ? mainCss.textContent : "";
+
+      var docHtml = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Print</title><style>" +
+        cssText +
+        "</style><style>" +
+        /* Forces landscape regardless of the main stylesheet's default
+           (portrait) @page — this is the LAST rule parsed in this document,
+           so it always wins, and there is nothing else in this document to
+           conflict with it. */
+        "@page { size: A4 landscape; margin: 6mm 8mm 8mm 8mm; } " +
+        "html, body { background: #fff; margin: 0; padding: 0; width: 100%; }" +
+        "</style></head><body class=\"print-mode\"><div id=\"printContainer\">" +
+        "<div class=\"tp-print-brand-header\" style=\"display:flex;align-items:center;justify-content:center;gap:12px;text-align:left;border-bottom:2px solid #1e3a8a;padding:0 0 8px;margin:0 0 10px;color:#111;font-family:Arial,Helvetica,sans-serif;\">" + window._tpBrandHeaderHTML + "</div>" +
+        clone.outerHTML +
+        "<div class=\"tp-print-approval-footer\" style=\"display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 28mm;gap:5mm;align-items:end;margin:10mm 0 0;padding-top:4mm;border-top:none;color:#111;font-family:Arial,Helvetica,sans-serif;page-break-inside:avoid;break-inside:avoid;\">" + window._tpApprovalFooterHTML + "</div>" +
+        "</div></body></html>";
+
+      var frame = document.createElement("iframe");
+      frame.id = "tpIsolatedPrintFrame";
+      frame.setAttribute("aria-hidden", "true");
+      /* Off-screen but given a real, generous pixel size (not 0/1px): a few
+         WebView print engines skip or mis-render content from an
+         effectively-zero-area iframe. The size here has no bearing on the
+         printed output, which is governed entirely by the @page rule inside
+         the iframe's own document. */
+      frame.style.cssText = "position:fixed;top:-10000px;left:-10000px;width:1200px;height:1600px;border:0;visibility:hidden;";
+      document.body.appendChild(frame);
+
+      var idoc = frame.contentWindow.document;
+      idoc.open();
+      idoc.write(docHtml);
+      idoc.close();
+
+      frame.onload = function() {
+        try {
+          window._activeIsolatedPrintAfterHandler = function() { window._finishIsolatedPrintJob(); };
+          frame.contentWindow.addEventListener("afterprint", window._activeIsolatedPrintAfterHandler);
+          /* Fallback only for WebViews that do not emit afterprint. */
+          window._isolatedPrintCleanupTimer = setTimeout(function() { window._finishIsolatedPrintJob(); }, 120000);
+          setTimeout(function() {
+            try { frame.contentWindow.focus(); frame.contentWindow.print(); }
+            catch (err) { console.error("Isolated print failed:", err); window._finishIsolatedPrintJob(); }
+          }, 150);
+        } catch (err) { console.error("Isolated print setup failed:", err); window._finishIsolatedPrintJob(); }
+      };
+    };
+
     window.printElement = function(el, options) {
       options = options || {};
       if (!el) { alert("Nothing to print."); return; }
+      if (options.landscape) { window.printLandscapeReportIsolated(el); return; }
       var container = document.getElementById("printContainer");
       if (!container) { console.warn("printContainer missing"); return; }
 
