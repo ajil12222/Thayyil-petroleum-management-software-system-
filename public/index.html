@@ -573,6 +573,12 @@
         color: #000 !important;
         page-break-before: avoid !important;
         break-before: avoid !important;
+        /* The container itself must be allowed to flow across as many pages
+           as the report needs — only individual <tr>s (see each table's own
+           rules below) are pinned to break-inside:avoid so a row never
+           splits mid-row. */
+        page-break-inside: auto !important;
+        break-inside: auto !important;
       }
 
       /* Every direct child of #printContainer is the root of whatever report
@@ -598,6 +604,8 @@
         box-sizing: border-box !important;
         page-break-before: avoid !important;
         break-before: avoid !important;
+        page-break-inside: auto !important;
+        break-inside: auto !important;
       }
 
       #printContainer .panel,
@@ -627,22 +635,20 @@
         max-height: none !important;
       }
 
-      /* ===== Landscape reports: pin the exact A4-landscape content width =====
-         297mm page − 8mm right margin − 8mm left margin (see the @page rule
-         below and the matching dynamic @page written in window.printElement)
-         = 281mm. Percentage widths above already target 100%, but some
-         WebView/print-preview engines resolve "100%" against the on-screen
-         viewport rather than the true page content box when a layout was
-         produced for a different orientation a moment earlier; pinning an
-         explicit physical width on these three report roots removes that
-         ambiguity so the table can never be laid out narrower than the
-         full landscape page. */
+      /* ===== Landscape reports: fill the full printable width =====
+         These three reports are printed from the isolated print iframe
+         (see window.printLandscapeReportIsolated), which carries its own
+         single landscape @page rule, so "100%" here resolves against that
+         iframe's own page content box — not against the main app's on-screen
+         viewport — with no further pinning needed. */
       #printContainer #auditPrintSection,
       #printContainer #dailyReconcilePrintArea,
       #printContainer #creditBillPrintSection {
-        width: 281mm !important;
-        max-width: 281mm !important;
-        min-width: 281mm !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        min-width: 0 !important;
+        page-break-inside: auto !important;
+        break-inside: auto !important;
       }
 
       #dayBookPrintTitle { display: block !important; text-align: center !important; font-weight: bold !important; font-size: 16px !important; margin-bottom: 10px !important; color: #000 !important; }
@@ -758,9 +764,9 @@
       }
 
       /* ===== Audit print — all columns fit on one landscape page =====
-         (width/max-width for #auditPrintSection itself is pinned to the
-         full 281mm landscape content width above — not repeated here, so
-         there is only one authoritative width declaration for this root.) */
+         (width/max-width for #auditPrintSection itself is set to 100% above
+         — not repeated here, so there is only one authoritative width
+         declaration for this root.) */
       .audit-table-wrap { overflow: visible !important; border: none !important; width: 100% !important; }
       #auditSubmissionsTable {
         table-layout: fixed !important;
@@ -796,8 +802,8 @@
       }
 
       /* ===== Credit Bill print — Date through Satisfaction Bar / Status only =====
-         (width/max-width for #creditBillPrintSection itself is pinned to the
-         full 281mm landscape content width above, so it isn't repeated here.) */
+         (width/max-width for #creditBillPrintSection itself is set to 100%
+         above, so it isn't repeated here.) */
       #creditBillPrintSection {
         padding: 0 !important;
         margin: 0 !important;
@@ -2227,14 +2233,18 @@
       var clone = window._buildIsolatedPrintClone(el);
       var mainCss = document.getElementById("tpMainStylesheet");
       var cssText = mainCss ? mainCss.textContent : "";
+      /* The reused stylesheet carries its own default @page { size: A4
+         portrait } (used by Day Book / Staff / Receipt on the main
+         document). Strip every @page rule out of the reused text so this
+         isolated document ends up with exactly ONE @page rule — the
+         landscape one added below — rather than two conflicting ones. */
+      cssText = cssText.replace(/@page\s*\{[^}]*\}/g, "");
 
       var docHtml = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Print</title><style>" +
         cssText +
         "</style><style>" +
-        /* Forces landscape regardless of the main stylesheet's default
-           (portrait) @page — this is the LAST rule parsed in this document,
-           so it always wins, and there is nothing else in this document to
-           conflict with it. */
+        /* The only @page rule in this document, so there is nothing left
+           for it to conflict with. */
         "@page { size: A4 landscape; margin: 6mm 8mm 8mm 8mm; } " +
         "html, body { background: #fff; margin: 0; padding: 0; width: 100%; }" +
         "</style></head><body class=\"print-mode\"><div id=\"printContainer\">" +
@@ -2246,12 +2256,13 @@
       var frame = document.createElement("iframe");
       frame.id = "tpIsolatedPrintFrame";
       frame.setAttribute("aria-hidden", "true");
-      /* Off-screen but given a real, generous pixel size (not 0/1px): a few
-         WebView print engines skip or mis-render content from an
-         effectively-zero-area iframe. The size here has no bearing on the
-         printed output, which is governed entirely by the @page rule inside
-         the iframe's own document. */
-      frame.style.cssText = "position:fixed;top:-10000px;left:-10000px;width:1200px;height:1600px;border:0;visibility:hidden;";
+      /* Off-screen and hidden, but sized to fill its own positioned box
+         rather than an arbitrary fixed pixel size: a mismatched iframe
+         aspect ratio is one more thing some mobile Chrome print pipelines
+         can misjudge when computing the print canvas. The size here has no
+         bearing on the printed page itself, which is governed entirely by
+         the @page rule inside the iframe's own document. */
+      frame.style.cssText = "position:fixed;top:-10000px;left:-10000px;width:100%;height:100%;border:0;visibility:hidden;";
       document.body.appendChild(frame);
 
       var idoc = frame.contentWindow.document;
